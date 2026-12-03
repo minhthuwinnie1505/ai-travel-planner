@@ -140,10 +140,15 @@ describe("V4: spending within the lowest cap and the group total", () => {
     expect(rules(spend(1), ctx({ caps: { linh: 150_000, an: 400_000 } }))).toEqual([]);
   });
 
-  it("counts the ticket of every stop towards every member", () => {
-    const stops = [stop("museum", "09:00", "10:00")]; // 40k ticket each, no items
-    expect(rules(stops, ctx({ caps: { an: 39_999 } }))).toContain("over_member_cap");
-    expect(rules(stops, ctx({ caps: { an: 40_000 } }))).toEqual([]);
+  it("counts a ticket only when it is chosen as an item, and then for the member who takes it", () => {
+    const withTicket = [
+      stop("museum", "09:00", "10:00", [{ itemId: "museum_ticket", memberId: "an", qty: 1 }]),
+    ];
+    expect(rules(withTicket, ctx({ caps: { an: 39_999 } }))).toContain("over_member_cap");
+    expect(rules(withTicket, ctx({ caps: { an: 40_000 } }))).toEqual([]);
+    // the ticketPrice field alone is never added: a stop with no items costs nothing
+    const noItems = [stop("museum", "09:00", "10:00")];
+    expect(rules(noItems, ctx({ caps: { an: 0 } }))).toEqual([]);
   });
 
   it("ignores members who set no cap", () => {

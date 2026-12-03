@@ -53,7 +53,10 @@ export function fixturePlaces(): Place[] {
         sat: [{ open: "08:00", close: "17:00" }],
         sun: [{ open: "08:00", close: "17:00" }],
       },
-      menu: [{ id: "museum_guide", name: "Audio guide", price: 20_000 }],
+      menu: [
+        { id: "museum_ticket", name: "Ticket", price: 40_000 },
+        { id: "museum_guide", name: "Audio guide", price: 20_000 },
+      ],
     }),
     mkPlace({
       id: "park",
