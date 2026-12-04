@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { computeCost } from "../src/cost.js";
 import { sanitizeInterest } from "../src/privacy.js";
 import { TOOL_NAMES, callTool, createTools } from "../src/tools.js";
-import { mkToolCtx } from "./helpers.js";
+import { THU, flatForecast, mkToolCtx } from "./helpers.js";
 
 // docs/contract/agent-tools.md. The user and the group come from the session, never from the model.
 const setup = (over = {}) => {
@@ -18,7 +18,9 @@ interface Res {
   minutes: number;
   available: boolean;
   hourly: { hour: number; precipProb: number }[];
-  holidays: { date: string; name: string }[];
+  holiday: string | null;
+  ok: boolean;
+  violations: { rule: string; code: string; message: string }[];
 }
 const ok = async (tools: ReturnType<typeof createTools>, name: string, args: unknown) => {
   const r = await callTool(tools, name, args);
@@ -31,12 +33,12 @@ describe("the seven tools", () => {
     expect([...TOOL_NAMES].sort()).toEqual(
       [
         "compute_cost",
-        "get_holidays",
-        "get_place",
+        "get_menu",
         "get_profile",
         "get_travel_time",
         "get_weather",
         "search_places",
+        "validate_plan",
       ].sort(),
     );
     expect(Object.keys(setup().tools).sort()).toEqual([...TOOL_NAMES].sort());
@@ -54,7 +56,9 @@ describe("the user and the group come from the session (R1)", () => {
     ["get_profile", { groupId: "other-group" }],
     ["search_places", { type: "cafe", userId: "an" }],
     ["search_places", { groupId: "g2" }],
-    ["get_place", { placeId: "park", memberId: "an" }],
+    ["get_menu", { placeId: "park", memberId: "an" }],
+    ["validate_plan", { stops: [], userId: "an" }],
+    ["validate_plan", { stops: [], total: 1 }],
     ["get_weather", { date: "2026-12-10", userId: "an" }],
     ["compute_cost", { stops: [], userId: "an" }],
   ];
@@ -100,7 +104,7 @@ describe("get_profile: members are refs, never names or emails", () => {
   });
 });
 
-describe("search_places and get_place: candidates only (P4)", () => {
+describe("search_places and get_menu: candidates only (P4)", () => {
   it("never returns a place with no hours, no ticket price or no menu", async () => {
     const { tools } = setup();
     const r = await ok(tools, "search_places", {});
@@ -122,18 +126,18 @@ describe("search_places and get_place: candidates only (P4)", () => {
     }
   });
 
-  it("get_place gives the menu of a candidate and refuses a non-candidate", async () => {
+  it("get_menu gives the menu of a candidate and refuses a non-candidate", async () => {
     const { tools } = setup();
-    const r = await ok(tools, "get_place", { placeId: "restaurant" });
+    const r = await ok(tools, "get_menu", { placeId: "restaurant" });
     expect(r.menu.map((m) => m.id)).toEqual(["rest_a", "rest_b"]);
-    expect((await callTool(tools, "get_place", { placeId: "nomenu" })).ok).toBe(false);
-    expect((await callTool(tools, "get_place", { placeId: "atlantis" })).ok).toBe(false);
+    expect((await callTool(tools, "get_menu", { placeId: "nomenu" })).ok).toBe(false);
+    expect((await callTool(tools, "get_menu", { placeId: "atlantis" })).ok).toBe(false);
   });
 
   it("remembers which places the model has actually seen", async () => {
     const { ctx, tools } = setup();
     await ok(tools, "search_places", { type: "park" });
-    await ok(tools, "get_place", { placeId: "museum" });
+    await ok(tools, "get_menu", { placeId: "museum" });
     expect([...ctx.seenPlaceIds].sort()).toEqual(["far", "museum", "park"]);
   });
 });
@@ -194,7 +198,7 @@ describe("compute_cost: the only place the model's money comes from", () => {
   });
 });
 
-describe("get_travel_time, get_weather, get_holidays", () => {
+describe("get_travel_time and get_weather", () => {
   it("travel time is whole minutes and refuses unknown places", async () => {
     const { tools } = setup();
     const r = await ok(tools, "get_travel_time", { fromPlaceId: "park", toPlaceId: "far" });
@@ -217,8 +221,56 @@ describe("get_travel_time, get_weather, get_holidays", () => {
     expect(r.available).toBe(false);
   });
 
-  it("holidays are listed inside the range", async () => {
-    const r = await ok(setup().tools, "get_holidays", { from: "2026-12-01", to: "2026-12-31" });
-    expect(r.holidays).toEqual([{ date: "2026-12-25", name: "Christmas Day" }]);
+  it("weather names the public holiday of the date, or null", async () => {
+    const { tools } = setup();
+    expect((await ok(tools, "get_weather", { date: "2026-12-25" })).holiday).toBe("Christmas Day");
+    expect((await ok(tools, "get_weather", { date: "2026-12-10" })).holiday).toBeNull();
+  });
+});
+
+describe("validate_plan: the backend validator as a tool (plain code)", () => {
+  const stop = (placeId: string, start: string, end: string, items: unknown[] = []) => ({
+    placeId,
+    start,
+    end,
+    items,
+  });
+
+  it("says ok for a schedule the validator accepts", async () => {
+    const r = await ok(setup().tools, "validate_plan", {
+      stops: [
+        stop("museum", "09:00", "10:00", [{ itemId: "museum_ticket", memberRef: "m1", qty: 1 }]),
+      ],
+    });
+    expect(r).toEqual({ ok: true, violations: [] });
+  });
+
+  it("names the rule of every problem: closed, over the lowest cap, rain", async () => {
+    const closed = await ok(setup().tools, "validate_plan", {
+      stops: [stop("cafe", "09:00", "10:00")],
+    });
+    expect(closed.violations.map((v) => v.rule)).toContain("V2"); // the cafe is closed on Thursday
+    const dear = await ok(setup().tools, "validate_plan", {
+      stops: [
+        stop("restaurant", "12:00", "13:00", [{ itemId: "rest_a", memberRef: "m1", qty: 3 }]),
+      ],
+    });
+    expect(dear.violations.map((v) => v.code)).toContain("over_member_cap"); // 450k > lowest cap 300k
+    const wet = await ok(
+      setup({ weather: { getForecast: async () => flatForecast(THU, 80) } }).tools,
+      "validate_plan",
+      { stops: [stop("park", "09:00", "10:00")] },
+    );
+    expect(wet.violations.map((v) => v.rule)).toContain("V5");
+  });
+
+  it("refuses an unknown member reference as an error for the model, and invented places as V1", async () => {
+    const { tools } = setup();
+    const bad = await callTool(tools, "validate_plan", {
+      stops: [stop("park", "09:00", "10:00", [{ itemId: "park_water", memberRef: "m9", qty: 1 }])],
+    });
+    expect(bad.ok).toBe(false);
+    const ghost = await ok(tools, "validate_plan", { stops: [stop("atlantis", "09:00", "10:00")] });
+    expect(ghost.violations.map((v) => v.rule)).toEqual(["V1"]);
   });
 });

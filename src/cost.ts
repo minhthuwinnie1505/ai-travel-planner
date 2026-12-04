@@ -8,7 +8,8 @@ export interface Cost {
 
 /**
  * The only place money is worked out (the compute_cost tool, the validator and the API all call it).
- * Every member pays the ticket of every stop; menu items are paid by the member who takes them.
+ * The cost of a stop is the menu items chosen, paid by the member who takes each one. A ticket is a
+ * menu item in the shared data, so `ticketPrice` is never added here (it would count twice).
  * Throws on an unknown place, item or member: a price is never guessed.
  */
 export function computeCost(places: Place[], stops: Stop[], memberIds: string[]): Cost {
@@ -17,7 +18,6 @@ export function computeCost(places: Place[], stops: Stop[], memberIds: string[])
   for (const stop of stops) {
     const place = byId.get(stop.placeId);
     if (!place) throw new Error(`Unknown place ${stop.placeId}`);
-    for (const m of memberIds) perMember[m] = (perMember[m] ?? 0) + (place.ticketPrice ?? 0);
     for (const it of stop.items) {
       const item = place.menu?.find((x) => x.id === it.itemId);
       if (!item) throw new Error(`Unknown item ${it.itemId} at ${place.id}`);

@@ -4,6 +4,7 @@ import type { Forecast, Holiday, Place } from "./data.js";
 import { sanitizeInterest } from "./privacy.js";
 import { isCandidate, isWeekday, searchPlaces } from "./search.js";
 import { travelMinutes } from "./travel.js";
+import { validateSchedule } from "./validator.js";
 
 export interface WeatherSource {
   /** The 7-day hourly forecast, or null when it cannot be read. */
@@ -27,18 +28,18 @@ export interface ToolContext {
   holidays: Holiday[];
   /** Names, emails and ids that must never reach a model, even inside an interest. */
   redactTerms: string[];
-  /** Candidate places the model has seen through search_places or get_place in this run. */
+  /** Candidate places the model has seen through search_places or get_menu in this run. */
   seenPlaceIds: Set<string>;
 }
 
 export const TOOL_NAMES = [
-  "search_places",
-  "get_place",
   "get_profile",
-  "get_weather",
-  "get_holidays",
+  "search_places",
+  "get_menu",
   "get_travel_time",
+  "get_weather",
   "compute_cost",
+  "validate_plan",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -117,8 +118,8 @@ export function createTools(ctx: ToolContext): ToolSet {
       },
     }),
 
-    get_place: defineTool({
-      description: "Details and menu of one candidate place.",
+    get_menu: defineTool({
+      description: "The menu items (ids and prices) and opening hours of one candidate place.",
       schema: z.object({ placeId: id }).strict(),
       run: (a) => {
         const p = candidate(a.placeId);
@@ -142,26 +143,23 @@ export function createTools(ctx: ToolContext): ToolSet {
     }),
 
     get_weather: defineTool({
-      description: "Hourly rain chance (percent) for a date inside the 7-day forecast.",
+      description:
+        "Hourly rain chance (percent) for a date inside the 7-day forecast, and the public holiday of that date.",
       schema: z.object({ date }).strict(),
       run: async (a) => {
         const forecast = await ctx.weather.getForecast();
         const hourly = (forecast?.hourly ?? []).filter((h) => h.time.startsWith(`${a.date}T`));
-        if (hourly.length === 0) return { available: false, hourly: [] };
+        const holiday = ctx.holidays.find((h) => h.date === a.date)?.name ?? null;
+        if (hourly.length === 0) return { available: false, hourly: [], holiday };
         return {
           available: true,
+          holiday,
           hourly: hourly.map((h) => ({
             hour: Number(h.time.slice(11, 13)),
             precipProb: h.precipProb,
           })),
         };
       },
-    }),
-
-    get_holidays: defineTool({
-      description: "Public holidays between two dates.",
-      schema: z.object({ from: date, to: date }).strict(),
-      run: (a) => ({ holidays: ctx.holidays.filter((h) => h.date >= a.from && h.date <= a.to) }),
     }),
 
     get_travel_time: defineTool({
@@ -218,6 +216,66 @@ export function createTools(ctx: ToolContext): ToolSet {
             ctx.memberIds.map((m) => [memberRef(ctx, m), cost.perMember[m] ?? 0]),
           ),
           total: cost.total,
+        };
+      },
+    }),
+
+    validate_plan: defineTool({
+      description:
+        "Runs the backend validator (existence, opening hours, travel time, spending, rain) on a schedule. Changes nothing.",
+      schema: z
+        .object({
+          stops: z
+            .array(
+              z
+                .object({
+                  placeId: id,
+                  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+                  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+                  items: z
+                    .array(
+                      z
+                        .object({
+                          itemId: id,
+                          memberRef: z.string().max(8),
+                          qty: z.number().int().min(1).max(20),
+                        })
+                        .strict(),
+                    )
+                    .max(30),
+                })
+                .strict(),
+            )
+            .max(20),
+        })
+        .strict(),
+      run: async (a) => {
+        const stops = a.stops.map((st) => ({
+          placeId: st.placeId,
+          start: st.start,
+          end: st.end,
+          items: st.items.map((it) => {
+            const memberId = memberIdOfRef(ctx, it.memberRef);
+            if (!memberId) throw new Error(`Unknown member ${it.memberRef}`);
+            return { itemId: it.itemId, memberId, qty: it.qty };
+          }),
+        }));
+        const violations = validateSchedule(stops, {
+          places: ctx.places,
+          memberIds: ctx.memberIds,
+          caps: ctx.caps,
+          groupTotal: ctx.groupTotal,
+          date: ctx.date,
+          forecast: await ctx.weather.getForecast(),
+        });
+        return {
+          ok: violations.length === 0,
+          violations: violations.map((v) => ({
+            rule: v.rule,
+            code: v.code,
+            message: v.message,
+            stopIndex: v.stopIndex,
+          })),
         };
       },
     }),

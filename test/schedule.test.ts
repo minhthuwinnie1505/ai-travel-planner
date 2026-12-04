@@ -9,7 +9,7 @@ const places = fixturePlaces();
 const get = (id: string) => places.find((p) => p.id === id)!;
 
 describe("computeCost: money comes from code", () => {
-  it("adds the ticket for every member and the items to the member who takes them", () => {
+  it("adds the items to the member who takes them, and never the ticketPrice field (a ticket is a menu item)", () => {
     const cost = computeCost(
       places,
       [
@@ -31,18 +31,31 @@ describe("computeCost: money comes from code", () => {
       ],
       ["linh", "an"],
     );
-    // museum ticket 40k each; guide 20k linh; noodles 2x150k an; rice 90k linh.
-    expect(cost.perMember).toEqual({ linh: 40_000 + 20_000 + 90_000, an: 40_000 + 300_000 });
-    expect(cost.total).toBe(150_000 + 340_000);
+    // guide 20k linh; noodles 2x150k an; rice 90k linh. The museum's 40k ticketPrice is not added.
+    expect(cost.perMember).toEqual({ linh: 20_000 + 90_000, an: 300_000 });
+    expect(cost.total).toBe(410_000);
   });
 
-  it("a place with no items still costs its ticket", () => {
+  it("a stop with no items costs nothing: the ticket counts only when it is chosen as an item", () => {
     const cost = computeCost(
       places,
       [{ placeId: "museum", start: "09:00", end: "10:00", items: [] }],
       ["linh", "an", "binh"],
     );
-    expect(cost.total).toBe(120_000);
+    expect(cost.total).toBe(0);
+    const ticket = computeCost(
+      places,
+      [
+        {
+          placeId: "museum",
+          start: "09:00",
+          end: "10:00",
+          items: [{ itemId: "museum_ticket", memberId: "an", qty: 2 }],
+        },
+      ],
+      ["linh", "an"],
+    );
+    expect(ticket.perMember).toEqual({ linh: 0, an: 80_000 });
   });
 
   it("throws on an unknown place, item or member instead of guessing a price", () => {

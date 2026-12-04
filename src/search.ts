@@ -11,6 +11,13 @@ export function toMin(hhmm: string): number {
   return mins;
 }
 
+/** An opening-hours time. The shared data closes after midnight as "25:00", "26:00": minutes may exceed 1440. */
+function periodMin(hhmm: string): number {
+  const m = /^(\d{1,2}):([0-5]\d)$/.exec(hhmm);
+  if (!m) throw new Error(`Bad time: ${hhmm}`);
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
 /** Weekday of a "YYYY-MM-DD" date (calendar date, no time zone involved). */
 export function weekdayOf(date: string): Weekday {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -23,17 +30,26 @@ export function isWeekday(s: string): s is Weekday {
   return (DAYS as string[]).includes(s);
 }
 
-/** True if any opening period of that weekday contains the time. open inclusive, close exclusive. */
+/**
+ * True if any opening period of that weekday contains the time. open inclusive, close exclusive.
+ * A period of the day before that closes after 24:00 also covers the early hours of this day.
+ */
 export function isOpenAt(place: Place, day: Weekday, hhmm: string): boolean {
   const t = toMin(hhmm);
-  return (place.hours?.[day] ?? []).some((p) => toMin(p.open) <= t && t < toMin(p.close));
+  const today = (place.hours?.[day] ?? []).some(
+    (p) => periodMin(p.open) <= t && t < periodMin(p.close),
+  );
+  const yesterday = (place.hours?.[DAYS[(DAYS.indexOf(day) + 6) % 7] as Weekday] ?? []).some(
+    (p) => t + 1440 < periodMin(p.close),
+  );
+  return today || yesterday;
 }
 
 /** True if the whole span [start, end] lies inside one opening period of that weekday. */
 export function isOpenDuring(place: Place, day: Weekday, start: string, end: string): boolean {
   const s = toMin(start);
   const e = toMin(end);
-  return (place.hours?.[day] ?? []).some((p) => toMin(p.open) <= s && e <= toMin(p.close));
+  return (place.hours?.[day] ?? []).some((p) => periodMin(p.open) <= s && e <= periodMin(p.close));
 }
 
 /** P4: only a place with hours, a ticket price and a menu may be offered to the agent. */

@@ -95,7 +95,7 @@ describe("limit 1: at most 12 tool calls", () => {
 
   it("counts a refused or failing call too", async () => {
     const model = new FakeModel(
-      Array.from({ length: 50 }, () => tool("get_place", { placeId: "x" })),
+      Array.from({ length: 50 }, () => tool("get_menu", { placeId: "x" })),
     );
     const r = await run(model);
     expect(r.toolCalls).toHaveLength(12);
