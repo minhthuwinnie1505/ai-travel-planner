@@ -65,8 +65,11 @@ Batch run: `npm run agent -- --data <dir> --requests <requests.jsonl> --out <dir
 
 ## Dataset
 
-Version used by the committed run: **TO FILL from `dataset.json` of the shared set** (the sample in
-`data/sample/` is a 20-place placeholder, version `sample-placeholder-NOT-the-shared-set`).
+The shared set published by the product owners, checked 2026-11-24, copied unedited into
+`data/shared/` (`places.json`, `menu_items.json`, `travel_time_matrix.json`, `README.md`).
+Version used: **`atp-2026-11-24-b2ef9a68`** (the first 8 hex digits of the SHA-256 of `places.json`;
+the code prints it as `dataset.version`). The small sample in `data/sample/` is only for
+development (`sample-placeholder-NOT-the-shared-set`).
 
 ## Cost of one plan
 

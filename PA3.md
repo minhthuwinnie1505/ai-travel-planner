@@ -26,8 +26,15 @@ Items marked **TO DO** need a person (a deployment, a real model run, a video); 
 | 6   | Tests first              | `git log`: each `test:` commit precedes its `feat:` commit, red then green                                 |
 | 7   | AI-LOG                   | `AI-LOG.md` entries 3 to 5                                                                                 |
 
-## Assumptions to check against the class brief
+## Data
 
-Dataset, request and output file shapes; tool names; the amount V4 compares to the caps; the travel-time
-formula (haversine x 1.3 at 25 km/h, rounded up). Only `src/data.ts` (`normalizePlace`) and `parseRequestLine`
-in `src/cli.ts` should need to change.
+Shared set, version `atp-2026-11-24-b2ef9a68`, in `data/shared/`, unedited (README "Dataset").
+The cost of a stop is the menu items chosen: a ticket is a menu item in this set, so `ticket_price_vnd`
+is never added (it would count twice). Travel time is `minutes[from][to]` of the published matrix.
+Closing times after 24:00 mean the next morning.
+
+## Still assumed (the files `travel-eval/` and `eval.mjs` were not available)
+
+The request file and `plans.jsonl` / `tool-log.jsonl` shapes (`parseRequestLine` and `src/cli.ts`), the
+tool names, and the amount V4 compares to the caps. The first run against `eval.mjs` will show which
+are wrong; the weather file in the data folder is also unknown (without one, rain is not checked in a batch).
