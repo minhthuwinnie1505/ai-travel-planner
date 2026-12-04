@@ -1,6 +1,6 @@
 # PA#3: việc cần làm để nộp
 
-Hạn nộp: **22:00 thứ Năm 10/12/2026**. Code đã nằm trên `main` (PR #7).
+Hạn nộp: **22:00 Chủ nhật 13/12/2026** (đề bài mới; rubric cũ ghi 10/12). Bộ request dev do giảng viên đăng **thứ Hai 7/12**. Code đã nằm trên `main` (PR #7).
 
 ## Làm ngay, không phụ thuộc dữ liệu
 
@@ -12,9 +12,9 @@ Hạn nộp: **22:00 thứ Năm 10/12/2026**. Code đã nằm trên `main` (PR #
 2. **Review code PR #7** và điền mục 5 trong `AI-LOG.md` (đã đọc gì, sửa hay từ chối gì).
 3. **Lấy khoá model** (Gemini) và chỉ để ở biến môi trường của máy chủ.
 
-## Sau khi có dữ liệu mẫu (thứ Sáu 27/11)
+## Sau khi có bộ dev (thứ Hai 7/12)
 
-4. Tải thư mục `travel-eval/` (README, `dataset.json`, `eval.mjs`) và gửi Claude để chỉnh code theo định dạng thật.
+4. Tải bộ dev (`travel-eval/`: README, `eval.mjs`, file request) và gửi Claude để chỉnh code theo định dạng thật.
 5. Chạy `npm run agent -- --data <thư mục> --requests <file> --out <thư mục>` với model thật, rồi chạy `eval.mjs`. Commit thư mục kết quả. Không sửa `eval.mjs` hay dữ liệu.
 6. Điền README: tên model, phiên bản dataset, chi phí mỗi kế hoạch (có phép tính).
 7. Điền điểm tự đánh giá trong `SELF_ASSESSMENT_REPORT.md`, ghi thật cả phần chưa làm được.

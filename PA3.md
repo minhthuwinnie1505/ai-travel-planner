@@ -36,5 +36,5 @@ Closing times after 24:00 mean the next morning.
 ## Still assumed (the files `travel-eval/` and `eval.mjs` were not available)
 
 The request file and `plans.jsonl` / `tool-log.jsonl` shapes (`parseRequestLine` and `src/cli.ts`), the
-tool names, and the amount V4 compares to the caps. The first run against `eval.mjs` will show which
+shape of the tool arguments and results (the names follow the brief), and the amount V4 compares to the caps. The first run against `eval.mjs` will show which
 are wrong; the weather file in the data folder is also unknown (without one, rain is not checked in a batch).

@@ -52,8 +52,9 @@ Deployment: set `NODE_ENV=production` (turns the `X-User-Id` dev sign-in off), `
 
 ## The agent
 
-Seven tools (`docs/contract/agent-tools.md`): `search_places`, `get_place`, `get_profile`, `get_weather`,
-`get_holidays`, `get_travel_time`, `compute_cost`. Limits, enforced in code (`src/agent.ts`,
+Seven tools (`docs/contract/agent-tools.md`, named as in section 3 of the class brief): `get_profile`,
+`search_places`, `get_menu`, `get_travel_time`, `get_weather` (with the holiday of the date), `compute_cost`,
+`validate_plan`. Limits, enforced in code (`src/agent.ts`,
 `DEFAULT_LIMITS`): 2 repair rounds, 12 tool calls, 90 seconds. The model sees `m1, m2, ...` and
 interests, never names or emails. Money is computed by `src/cost.ts`. Flow: ask the agent, confirm the
 places, review and edit the schedule, Save (which re-runs the validator).
