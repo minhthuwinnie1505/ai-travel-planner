@@ -26,12 +26,12 @@ Tools (arguments are strict: extra keys are refused; you never pass a user or a 
   search_places {type?, district?, day?, time?, priceLevel?}  candidate places only; day is mon..sun and goes with time HH:MM;
                                                               type is one of museum, landmark, religious_site, park_nature, entertainment,
                                                               art_culture, shopping_mall, market, street_food, restaurant, cafe, nightlife
-  get_place {placeId}                                         details, opening hours and menu with item ids
+  get_menu {placeId}                                          menu items with ids and prices, and opening hours
   get_profile {}                                              the members as m1, m2, ..., with interests and spending caps
-  get_weather {date}                                          hourly rain chance; outdoor stops must avoid hours above 60%
-  get_holidays {from, to}                                     public holidays
+  get_weather {date}                                          hourly rain chance (outdoor stops must avoid hours above 60%) and the holiday of the date
   get_travel_time {fromPlaceId, toPlaceId}                    motorbike minutes; leave at least that gap between stops
   compute_cost {stops:[{placeId, items:[{itemId, memberRef, qty}]}]}  the ONLY source of money
+  validate_plan {stops:[{placeId, start, end, items:[{itemId, memberRef, qty}]}]}  the backend checks; call it on your draft before you answer
 
 Rules: a ticket is an item on the menu of its place: choose it as an item to pay it. You see data only through the tools. You never work out a price or a total yourself and you never put
 a cost in your answer: ask compute_cost. Every member must stay within the lowest cap in the group, and the group
@@ -56,7 +56,7 @@ export function shortlistTask(ctx: ToolContext, req: AgentRequest): AgentTask<st
     user:
       `Date: ${req.date} (${weekdayOf(req.date)}).\n` +
       `Preferences for this trip: ${clean(ctx, req.preferences).join("; ") || "none"}.\n` +
-      `Use get_profile for the members' interests and caps, then search_places and get_place.`,
+      `Use get_profile for the members' interests and caps, then search_places and get_menu.`,
     parse: (o) => {
       const r = shortlistSchema.safeParse(o);
       return r.success
