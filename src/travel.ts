@@ -1,6 +1,6 @@
 import type { Place } from "./data.js";
 
-/** ASSUMPTION until travel-eval/README.md is matched: straight-line distance x 1.3 at 25 km/h. */
+/** Estimate for data without a matrix (the sample): straight-line distance x 1.3 at 25 km/h. */
 const ROAD_FACTOR = 1.3;
 const SPEED_KMH = 25;
 
@@ -13,8 +13,13 @@ function haversineKm(a: Place, b: Place): number {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
-/** Motorbike minutes between two places, rounded up. 0 only for the same place. */
+/**
+ * Motorbike minutes from a to b. The shared data has a matrix (one-way streets make a to b differ
+ * from b to a); without it, the estimate above is used. 0 only for the same place.
+ */
 export function travelMinutes(a: Place, b: Place): number {
   if (a.id === b.id) return 0;
+  const known = a.travelTo?.[b.id];
+  if (known !== undefined) return known;
   return Math.max(1, Math.ceil(((haversineKm(a, b) * ROAD_FACTOR) / SPEED_KMH) * 60));
 }

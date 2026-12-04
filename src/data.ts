@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
@@ -24,6 +25,8 @@ export interface Place {
   menu: MenuItem[] | null;
   outdoor: boolean;
   description: string;
+  /** Motorbike minutes from this place to another, by place id, when the data has a travel matrix. */
+  travelTo?: Record<string, number>;
 }
 export interface Dataset {
   version: string;
@@ -70,8 +73,74 @@ function readJson(dir: string, file: string): unknown {
   return JSON.parse(readFileSync(join(dir, file), "utf8"));
 }
 
-/** Reads `<dir>/dataset.json`: `{ "version": string, "places": [...] }`. */
+interface SharedPlace {
+  id: string;
+  name: string;
+  category: string;
+  district: string;
+  lat: number;
+  lon: number;
+  description?: string;
+  indoor_outdoor: "indoor" | "outdoor";
+  ticket_price_vnd: number | null;
+  price_level: 1 | 2 | 3 | 4;
+  opening_hours: Partial<Record<Weekday, [string, string][]>> | null;
+}
+interface SharedItem {
+  item_id: string;
+  place_id: string;
+  name: string;
+  price_vnd: number;
+}
+interface SharedMatrix {
+  place_ids: string[];
+  minutes: number[][];
+}
+
+/** The published set: `places.json`, `menu_items.json`, `travel_time_matrix.json` (data/shared/README.md). */
+function loadShared(dir: string): Dataset {
+  const placesText = readFileSync(join(dir, "places.json"), "utf8");
+  const raw = JSON.parse(placesText) as SharedPlace[];
+  const items = readJson(dir, "menu_items.json") as SharedItem[];
+  const matrix = readJson(dir, "travel_time_matrix.json") as SharedMatrix;
+  const menus = new Map<string, MenuItem[]>();
+  for (const it of items) {
+    const list = menus.get(it.place_id) ?? [];
+    list.push({ id: it.item_id, name: it.name, price: it.price_vnd });
+    menus.set(it.place_id, list);
+  }
+  const index = new Map(matrix.place_ids.map((id, i) => [id, i]));
+  const places = raw.map((r): Place => {
+    const row = matrix.minutes[index.get(r.id) ?? -1];
+    const hours: NonNullable<Place["hours"]> = {};
+    for (const [day, periods] of Object.entries(r.opening_hours ?? {})) {
+      hours[day as Weekday] = periods.map(([open, close]) => ({ open, close }));
+    }
+    return {
+      id: r.id,
+      name: r.name,
+      type: r.category,
+      district: r.district,
+      lat: r.lat,
+      lng: r.lon,
+      priceLevel: r.price_level,
+      ticketPrice: r.ticket_price_vnd,
+      hours: r.opening_hours ? hours : null,
+      menu: menus.get(r.id) ?? null,
+      outdoor: r.indoor_outdoor === "outdoor",
+      description: r.description ?? "",
+      ...(row
+        ? { travelTo: Object.fromEntries(matrix.place_ids.map((id, j) => [id, row[j] as number])) }
+        : {}),
+    };
+  });
+  const digest = createHash("sha256").update(placesText).digest("hex").slice(0, 8);
+  return { version: `atp-2026-11-24-${digest}`, places };
+}
+
+/** Reads the shared set when `<dir>/places.json` exists, else `<dir>/dataset.json` (the sample). */
 export function loadDataset(dir: string): Dataset {
+  if (existsSync(join(dir, "places.json"))) return loadShared(dir);
   const raw = readJson(dir, "dataset.json") as { version?: string; places: unknown[] };
   return { version: String(raw.version ?? "unversioned"), places: raw.places.map(normalizePlace) };
 }
