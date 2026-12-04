@@ -98,3 +98,40 @@ describe("weekdayOf", () => {
     expect(weekdayOf("2026-12-13")).toBe("sun");
   });
 });
+
+describe("closing after 24:00 means the next morning (shared data)", () => {
+  const bar = mkPlace({
+    id: "bar",
+    hours: { sat: [{ open: "19:00", close: "26:00" }], sun: [] },
+  });
+
+  it("is open late on the listed day, and until 02:00 the next morning", () => {
+    expect(isOpenAt(bar, "sat", "23:30")).toBe(true);
+    expect(isOpenAt(bar, "sun", "01:59")).toBe(true); // Saturday's period carries over
+    expect(isOpenAt(bar, "sun", "02:00")).toBe(false); // close is exclusive
+    expect(isOpenAt(bar, "sun", "19:30")).toBe(false); // Sunday itself is closed
+    expect(isOpenAt(bar, "sat", "18:59")).toBe(false);
+  });
+
+  it("the carry-over comes from the day before only (Sunday carries into Monday, Saturday into Sunday)", () => {
+    const sunBar = mkPlace({ id: "sb", hours: { sun: [{ open: "20:00", close: "25:00" }] } });
+    expect(isOpenAt(sunBar, "mon", "00:30")).toBe(true);
+    expect(isOpenAt(sunBar, "tue", "00:30")).toBe(false);
+  });
+
+  it("a stop that stays before midnight fits a period that closes after 24:00", () => {
+    expect(isOpenDuring(bar, "sat", "22:00", "23:30")).toBe(true);
+    expect(isOpenDuring(bar, "sat", "18:00", "20:00")).toBe(false);
+  });
+
+  it("such a place is still a candidate, and search by time finds it", () => {
+    expect(isCandidate(bar)).toBe(true);
+    const found = searchPlaces([bar], { openDay: "sun", openTime: "01:00" });
+    expect(found.map((p) => p.id)).toEqual(["bar"]);
+  });
+
+  it("a time typed by a person is still limited to 24:00", () => {
+    expect(() => toMin("25:00")).toThrow();
+    expect(toMin("24:00")).toBe(1440);
+  });
+});
