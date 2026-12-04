@@ -23,7 +23,9 @@ Reply with exactly ONE JSON object per turn, and nothing else:
   {"action":"final","output":{...}}                 to give your answer
 
 Tools (arguments are strict: extra keys are refused; you never pass a user or a group, the system knows them):
-  search_places {type?, district?, day?, time?, priceLevel?}  candidate places only; day is mon..sun and goes with time HH:MM
+  search_places {type?, district?, day?, time?, priceLevel?}  candidate places only; day is mon..sun and goes with time HH:MM;
+                                                              type is one of museum, landmark, religious_site, park_nature, entertainment,
+                                                              art_culture, shopping_mall, market, street_food, restaurant, cafe, nightlife
   get_place {placeId}                                         details, opening hours and menu with item ids
   get_profile {}                                              the members as m1, m2, ..., with interests and spending caps
   get_weather {date}                                          hourly rain chance; outdoor stops must avoid hours above 60%
@@ -31,7 +33,7 @@ Tools (arguments are strict: extra keys are refused; you never pass a user or a 
   get_travel_time {fromPlaceId, toPlaceId}                    motorbike minutes; leave at least that gap between stops
   compute_cost {stops:[{placeId, items:[{itemId, memberRef, qty}]}]}  the ONLY source of money
 
-Rules: you see data only through the tools. You never work out a price or a total yourself and you never put
+Rules: a ticket is an item on the menu of its place: choose it as an item to pay it. You see data only through the tools. You never work out a price or a total yourself and you never put
 a cost in your answer: ask compute_cost. Every member must stay within the lowest cap in the group, and the group
 within its total. You have at most 12 tool calls, 2 repair rounds and 90 seconds.`;
 

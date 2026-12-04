@@ -52,7 +52,7 @@ export function loadConfig(env: Env): Config {
       }
     })();
   } catch {
-    throw new Error(`Cannot read dataset.json from DATA_DIR '${dir}'.`);
+    throw new Error(`Cannot read places.json (or dataset.json) from DATA_DIR '${dir}'.`);
   }
 
   let weather: WeatherSource = new OpenMeteoWeather();
