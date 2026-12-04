@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { computeCost } from "../src/cost.js";
 import { sanitizeInterest } from "../src/privacy.js";
 import { TOOL_NAMES, callTool, createTools } from "../src/tools.js";
-import { mkToolCtx } from "./helpers.js";
+import { THU, flatForecast, mkToolCtx } from "./helpers.js";
 
 // docs/contract/agent-tools.md. The user and the group come from the session, never from the model.
 const setup = (over = {}) => {
