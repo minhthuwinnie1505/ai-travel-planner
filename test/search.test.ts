@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isCandidate, isOpenAt, searchPlaces, weekdayOf } from "../src/search.js";
+import {
+  isCandidate,
+  isOpenAt,
+  isOpenDuring,
+  searchPlaces,
+  toMin,
+  weekdayOf,
+} from "../src/search.js";
 import { fixturePlaces, mkPlace } from "./fixtures.js";
 
 // These tests encode docs/contract/search.md.
