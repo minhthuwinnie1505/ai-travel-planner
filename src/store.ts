@@ -1,5 +1,5 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import type { Warning } from "./agent.js";
+import type { ModelCallUsage, Warning } from "./agent.js";
 import type { Stop } from "./schedule.js";
 
 export interface User {
@@ -67,9 +67,16 @@ export interface RunRecord {
   seconds: number;
   modelCalls: number;
   repairRounds: number;
-  toolCalls: { seq: number; name: string; args: unknown; ok: boolean; ms: number }[];
+  toolCalls: {
+    seq: number;
+    name: string;
+    args: unknown;
+    ok: boolean;
+    ms: number;
+  }[];
   warning: Warning | null;
   usage: { inputTokens: number; outputTokens: number };
+  modelCallUsage: ModelCallUsage[];
   messages: { role: string; content: string }[];
 }
 
@@ -89,7 +96,9 @@ export function verifyPassword(password: string, stored: string): boolean {
   const [cost, salt, hash] = stored.split(":");
   if (!cost || !salt || !hash) return false;
   const expected = Buffer.from(hash, "hex");
-  const actual = scryptSync(password, Buffer.from(salt, "hex"), 32, { N: Number(cost) });
+  const actual = scryptSync(password, Buffer.from(salt, "hex"), 32, {
+    N: Number(cost),
+  });
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
@@ -130,7 +139,10 @@ export class Store {
 
   createSession(userId: string): string {
     const token = randomBytes(24).toString("base64url");
-    this.sessions.set(token, { userId, expiresAt: Date.now() + SESSION_MS });
+    this.sessions.set(token, {
+      userId,
+      expiresAt: Date.now() + SESSION_MS,
+    });
     return token;
   }
 

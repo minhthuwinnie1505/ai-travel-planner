@@ -1,19 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { GeminiModel } from "../src/gemini.js";
+import { GroqModel } from "../src/groq.js";
 import { OpenMeteoWeather } from "../src/weather.js";
 
 // No network: a fake fetch plays the provider. The API key must never appear in a URL or an error.
 const SECRET = "KEY-123-SECRET";
 type FetchArgs = { url: string; init: RequestInit };
 
-function fakeFetch(respond: (a: FetchArgs) => { status?: number; body: unknown }) {
+function fakeFetch(
+  respond: (a: FetchArgs) => {
+    status?: number;
+    body: unknown;
+    headers?: HeadersInit;
+  },
+) {
   const calls: FetchArgs[] = [];
+
   const impl = (async (url: string | URL, init?: RequestInit) => {
     const a = { url: String(url), init: init ?? {} };
     calls.push(a);
     const r = respond(a);
-    return new Response(JSON.stringify(r.body), { status: r.status ?? 200 });
+
+    return new Response(JSON.stringify(r.body), {
+      status: r.status ?? 200,
+      headers: r.headers,
+    });
   }) as typeof fetch;
+
   return { impl, calls };
 }
 
@@ -21,10 +34,14 @@ const geminiBody = (text: string) => ({
   candidates: [{ content: { parts: [{ text }] } }],
   usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 15 },
 });
+
 const messages = [
   { role: "system" as const, content: "SYS" },
   { role: "user" as const, content: "USER" },
-  { role: "assistant" as const, content: '{"action":"tool","name":"get_profile","args":{}}' },
+  {
+    role: "assistant" as const,
+    content: '{"action":"tool","name":"get_profile","args":{}}',
+  },
   { role: "tool" as const, content: '{"members":[]}' },
 ];
 
@@ -54,7 +71,11 @@ describe("GeminiModel", () => {
       messages,
       new AbortController().signal,
     );
-    expect(r.step).toEqual({ kind: "tool", name: "search_places", args: { type: "cafe" } });
+    expect(r.step).toEqual({
+      kind: "tool",
+      name: "search_places",
+      args: { type: "cafe" },
+    });
     expect(r.usage).toEqual({ inputTokens: 120, outputTokens: 15 });
   });
 
@@ -81,7 +102,10 @@ describe("GeminiModel", () => {
   });
 
   it("a provider error throws without the key or the response body", async () => {
-    const f = fakeFetch(() => ({ status: 429, body: { error: `quota for ${SECRET}` } }));
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: { error: `quota for ${SECRET}` },
+    }));
     const model = new GeminiModel({ apiKey: SECRET, fetchImpl: f.impl });
     const err = await model.next(messages, new AbortController().signal).catch((e: Error) => e);
     expect(err).toBeInstanceOf(Error);
@@ -90,7 +114,9 @@ describe("GeminiModel", () => {
   });
 
   it("passes the abort signal on, so the time limit cuts the request", async () => {
-    const f = fakeFetch(() => ({ body: geminiBody('{"action":"final","output":{}}') }));
+    const f = fakeFetch(() => ({
+      body: geminiBody('{"action":"final","output":{}}'),
+    }));
     const controller = new AbortController();
     await new GeminiModel({ apiKey: SECRET, fetchImpl: f.impl }).next(messages, controller.signal);
     expect(f.calls[0]!.init.signal).toBe(controller.signal);
@@ -98,6 +124,201 @@ describe("GeminiModel", () => {
 
   it("refuses to start without a key", () => {
     expect(() => new GeminiModel({ apiKey: "" })).toThrow();
+  });
+});
+
+describe("GroqModel", () => {
+  it("sends the key in a header, never in the URL, and asks for JSON output", async () => {
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: {
+              content: '{"action":"tool","name":"get_profile","args":{}}',
+            },
+          },
+        ],
+        usage: { prompt_tokens: 120, completion_tokens: 15 },
+      },
+    }));
+
+    const model = new GroqModel({ apiKey: SECRET, fetchImpl: f.impl });
+    await model.next(messages, new AbortController().signal);
+
+    const call = f.calls[0]!;
+    expect(call.url).toContain("/openai/v1/chat/completions");
+    expect(call.url).not.toContain(SECRET);
+    expect((call.init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SECRET}`);
+
+    const sent = JSON.parse(String(call.init.body));
+    expect(sent.response_format.type).toBe("json_object");
+    expect(sent.messages[0].role).toBe("system");
+    expect(sent.messages[3].role).toBe("user");
+    expect(sent.messages[3].content).toContain("TOOL RESULT");
+  });
+
+  it("turns a tool action into a tool step and reports token usage", async () => {
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: {
+              content: '{"action":"tool","name":"search_places","args":{"type":"cafe"}}',
+            },
+          },
+        ],
+        usage: { prompt_tokens: 120, completion_tokens: 15 },
+      },
+    }));
+
+    const result = await new GroqModel({
+      apiKey: SECRET,
+      fetchImpl: f.impl,
+    }).next(messages, new AbortController().signal);
+
+    expect(result.step).toEqual({
+      kind: "tool",
+      name: "search_places",
+      args: { type: "cafe" },
+    });
+    expect(result.usage).toEqual({ inputTokens: 120, outputTokens: 15 });
+  });
+
+  it("turns a final action into a final step", async () => {
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: {
+              content: '{"action":"final","output":{"placeIds":["a"]}}',
+            },
+          },
+        ],
+      },
+    }));
+
+    const result = await new GroqModel({
+      apiKey: SECRET,
+      fetchImpl: f.impl,
+    }).next(messages, new AbortController().signal);
+
+    expect(result.step).toEqual({
+      kind: "final",
+      output: { placeIds: ["a"] },
+    });
+  });
+
+  it("throws a safe error when the provider returns 429", async () => {
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: { error: { message: `quota for ${SECRET}` } },
+      headers: { "retry-after": "0" },
+    }));
+
+    const model = new GroqModel({ apiKey: SECRET, fetchImpl: f.impl });
+    const err = await model.next(messages, new AbortController().signal).catch((e: Error) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("429");
+    expect((err as Error).message).not.toContain(SECRET);
+  });
+
+  it("retries after HTTP 429 and succeeds on the next request", async () => {
+    let attempts = 0;
+
+    const f = fakeFetch(() => {
+      attempts++;
+
+      if (attempts === 1) {
+        return {
+          status: 429,
+          body: { error: { message: "rate limit" } },
+          headers: { "retry-after": "0" },
+        };
+      }
+
+      return {
+        body: {
+          choices: [
+            {
+              message: {
+                content: '{"action":"final","output":{"placeIds":["a"]}}',
+              },
+            },
+          ],
+        },
+      };
+    });
+
+    const result = await new GroqModel({
+      apiKey: SECRET,
+      fetchImpl: f.impl,
+    }).next(messages, new AbortController().signal);
+
+    expect(result.step).toEqual({
+      kind: "final",
+      output: { placeIds: ["a"] },
+    });
+    expect(f.calls).toHaveLength(2);
+  });
+
+  it("stops after the maximum number of retries", async () => {
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: { error: { message: "rate limit" } },
+      headers: { "retry-after": "0" },
+    }));
+
+    const model = new GroqModel({ apiKey: SECRET, fetchImpl: f.impl });
+    const err = await model.next(messages, new AbortController().signal).catch((e: Error) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("429");
+    expect(f.calls).toHaveLength(3);
+  });
+
+  it("stops retrying when the request is aborted during the wait", async () => {
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: { error: { message: "rate limit" } },
+      headers: { "retry-after": "10" },
+    }));
+
+    const controller = new AbortController();
+    const model = new GroqModel({ apiKey: SECRET, fetchImpl: f.impl });
+
+    const pending = model.next(messages, controller.signal);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    controller.abort();
+
+    const err = await pending.catch((e: Error) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).name).toBe("AbortError");
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("passes the abort signal to fetch", async () => {
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: { content: '{"action":"final","output":{}}' },
+          },
+        ],
+      },
+    }));
+
+    const controller = new AbortController();
+    await new GroqModel({ apiKey: SECRET, fetchImpl: f.impl }).next(messages, controller.signal);
+
+    expect(f.calls[0]!.init.signal).toBe(controller.signal);
+  });
+
+  it("refuses to start without an API key", () => {
+    expect(() => new GroqModel({ apiKey: "" })).toThrow();
   });
 });
 

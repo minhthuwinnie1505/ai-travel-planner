@@ -11,6 +11,7 @@ export interface AgentRequest {
   date: string; // "YYYY-MM-DD"
   preferences: string[];
 }
+
 export interface Confirmed {
   shortlist: string[];
   pinned: string[];
@@ -56,7 +57,7 @@ export function shortlistTask(ctx: ToolContext, req: AgentRequest): AgentTask<st
     user:
       `Date: ${req.date} (${weekdayOf(req.date)}).\n` +
       `Preferences for this trip: ${clean(ctx, req.preferences).join("; ") || "none"}.\n` +
-      `Use get_profile for the members' interests and caps, then search_places and get_menu.`,
+      `Use get_profile for the members' interests and caps, then search_places. Do not call get_menu in this shortlist stage.`,
     parse: (o) => {
       const r = shortlistSchema.safeParse(o);
       return r.success
@@ -117,7 +118,7 @@ export function scheduleTask(
   return {
     system:
       `${PROTOCOL}\n\nYour job now: build the day's schedule from the confirmed places.\n` +
-      `Final answer: {"stops":[{"placeId":"..","start":"HH:MM","end":"HH:MM","items":[{"itemId":"..","memberRef":"m1","qty":1}]}]}\n` +
+      `Final answer: {"stops":[{"placeId":"..","start":"HH:MM","end":"HH:MM","items":[{"itemId":"..","memberRef":"m1","qty":1}]}\n` +
       `Use only the confirmed places. Pinned places must be in the schedule. Give each member items they can afford.`,
     user:
       `Date: ${req.date} (${weekdayOf(req.date)}).\n` +

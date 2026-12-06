@@ -5,16 +5,26 @@ export interface Message {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
 }
+
 export type ModelStep =
   { kind: "tool"; name: string; args: unknown } | { kind: "final"; output: unknown };
+
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
 }
+
+export interface ModelCallUsage {
+  call: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface ModelReply {
   step: ModelStep;
   usage?: Usage;
 }
+
 /** A model provider. `signal` is aborted when the time limit is reached. */
 export interface Model {
   name: string;
@@ -37,8 +47,13 @@ export interface Limits {
   maxToolCalls: number;
   maxSeconds: number;
 }
+
 /** The fixed limits of the brief, section 3 (R4). */
-export const DEFAULT_LIMITS: Limits = { maxRepairRounds: 2, maxToolCalls: 12, maxSeconds: 90 };
+export const DEFAULT_LIMITS: Limits = {
+  maxRepairRounds: 2,
+  maxToolCalls: 12,
+  maxSeconds: 90,
+};
 
 export interface Clock {
   now(): number;
@@ -70,6 +85,7 @@ export interface AgentResult<T> {
   modelCalls: number;
   seconds: number;
   usage: Usage;
+  modelCallUsage: ModelCallUsage[];
   /** The whole conversation: the run log. Contains places and interests only. */
   messages: Message[];
 }
@@ -115,8 +131,11 @@ export async function runAgent<T>(opts: {
     { role: "system", content: task.system },
     { role: "user", content: task.user },
   ];
+
   const toolCalls: ToolLogEntry[] = [];
   const usage: Usage = { inputTokens: 0, outputTokens: 0 };
+  const modelCallUsage: ModelCallUsage[] = [];
+
   let modelCalls = 0;
   let repairRounds = 0;
   let best: { value: T; violations: Violation[] } | null = null;
@@ -125,14 +144,18 @@ export async function runAgent<T>(opts: {
 
   for (;;) {
     const remainingMs = limits.maxSeconds * 1000 - elapsedMs();
+
     if (remainingMs <= 0) {
       warning = "seconds";
       break;
     }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), remainingMs);
     let reply: Awaited<ReturnType<Model["next"]>>;
+
     modelCalls++;
+
     try {
       reply = await model.next(messages, controller.signal);
     } catch {
@@ -144,10 +167,18 @@ export async function runAgent<T>(opts: {
     } finally {
       clearTimeout(timer);
     }
+
     if (reply.usage) {
       usage.inputTokens += reply.usage.inputTokens;
       usage.outputTokens += reply.usage.outputTokens;
+
+      modelCallUsage.push({
+        call: modelCalls,
+        inputTokens: reply.usage.inputTokens,
+        outputTokens: reply.usage.outputTokens,
+      });
     }
+
     const step = reply.step;
 
     if (step.kind === "tool") {
@@ -155,8 +186,10 @@ export async function runAgent<T>(opts: {
         warning = "tool_calls"; // the 13th request is refused, not executed
         break;
       }
+
       const t0 = clock.now();
       const res = await callTool(tools, step.name, step.args);
+
       toolCalls.push({
         seq: toolCalls.length + 1,
         name: step.name,
@@ -165,13 +198,18 @@ export async function runAgent<T>(opts: {
         ...(res.ok ? { result: res.result } : { error: res.error }),
         ms: clock.now() - t0,
       });
+
       messages.push(
         {
           role: "assistant",
           content: JSON.stringify({ action: "tool", name: step.name, args: step.args }),
         },
-        { role: "tool", content: clip(JSON.stringify(res.ok ? res.result : { error: res.error })) },
+        {
+          role: "tool",
+          content: clip(JSON.stringify(res.ok ? res.result : { error: res.error })),
+        },
       );
+
       continue;
     }
 
@@ -179,13 +217,17 @@ export async function runAgent<T>(opts: {
       role: "assistant",
       content: clip(JSON.stringify({ action: "final", output: step.output })),
     });
+
     const parsed = task.parse(step.output);
     let violations: Violation[];
+
     if (parsed.ok) {
       violations = task.check(parsed.value);
+
       if (best === null || violations.length < best.violations.length) {
         best = { value: parsed.value, violations };
       }
+
       if (violations.length === 0) {
         succeeded = true;
         break;
@@ -193,20 +235,24 @@ export async function runAgent<T>(opts: {
     } else {
       violations = [{ code: "invalid_output", message: parsed.error }];
     }
+
     if (repairRounds >= limits.maxRepairRounds) {
       warning = best ? "repair_rounds" : "invalid_output";
       break;
     }
+
     repairRounds++;
     messages.push({ role: "user", content: feedback(violations) });
   }
 
   let draft: T | null = best?.value ?? null;
   let violations: Violation[] = best?.violations ?? [];
+
   if (!succeeded && draft === null && task.fallback) {
     draft = task.fallback();
     if (draft !== null) violations = task.check(draft);
   }
+
   return {
     draft,
     violations,
@@ -216,6 +262,7 @@ export async function runAgent<T>(opts: {
     modelCalls,
     seconds: elapsedMs() / 1000,
     usage,
+    modelCallUsage,
     messages,
   };
 }
