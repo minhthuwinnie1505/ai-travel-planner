@@ -49,8 +49,24 @@ export class GeminiModel implements Model {
       }),
       signal,
     });
-    // Never include the response body: a provider may echo the request, key included.
-    if (!res.ok) throw new Error(`Gemini request failed with status ${res.status}`);
+    // Log only safe HTTP metadata; never log the response body or API key.
+    if (!res.ok) {
+      let errorMessage = "Unknown error";
+
+      try {
+        const errorData = (await res.json()) as {
+          error?: { message?: string; status?: string };
+        };
+
+        errorMessage = errorData.error?.message ?? errorMessage;
+
+        console.error(`[Gemini] HTTP ${res.status}: ${errorMessage}`);
+      } catch {
+        console.error(`[Gemini] HTTP ${res.status} ${res.statusText}`);
+      }
+
+      throw new Error(`Gemini request failed with status ${res.status}`);
+    }
 
     const data = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];

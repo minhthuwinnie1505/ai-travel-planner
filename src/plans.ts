@@ -91,6 +91,7 @@ async function runModel<T>(
     })),
     warning: result.warning,
     usage: result.usage,
+    modelCallUsage: result.modelCallUsage,
     messages: result.messages,
   });
   return { result, runId };

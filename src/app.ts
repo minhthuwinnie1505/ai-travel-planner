@@ -23,7 +23,7 @@ import { placeHandler, searchHandler } from "./placesApi.js";
 import { getMeHandler, putInterestsHandler } from "./profile.js";
 import { ProblemError, sendProblem } from "./problem.js";
 import { savePlanHandler } from "./savePlan.js";
-import type { Store } from "./store.js";
+import type { RunRecord, Store } from "./store.js";
 import type { WeatherSource } from "./tools.js";
 
 export interface Deps {
@@ -79,6 +79,25 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   );
 
   app.post("/auth/login", wrap(loginHandler(store)));
+  // Development-only endpoint for inspecting agent token usage.
+  if (process.env.NODE_ENV !== "production") {
+    app.get("/dev/runs", (_req, res) => {
+      const runs = store.runs.map((run: RunRecord) => ({
+        id: run.id,
+        kind: run.kind,
+        model: run.model,
+        startedAt: run.startedAt,
+        seconds: run.seconds,
+        modelCalls: run.modelCalls,
+        toolCalls: run.toolCalls.length,
+        usage: run.usage,
+        modelCallUsage: run.modelCallUsage,
+        warning: run.warning,
+      }));
+
+      res.json(runs);
+    });
+  }
 
   app.get("/me", wrap(getMeHandler(store, userOf)));
   app.put("/me/interests", wrap(putInterestsHandler(store, userOf)));
