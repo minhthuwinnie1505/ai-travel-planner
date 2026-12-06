@@ -4,11 +4,46 @@ Class project CSC13114 (23KTPM1). Team: Nguyễn Trần Minh Thư (22127403), Ho
 
 ## Setup
 
+### 1. Clone the repository
+
 ```bash
-git clone https://github.com/ntmthu22/ai-travel-planner.git && cd ai-travel-planner
+git clone https://github.com/minhthuwinnie1505/ai-travel-planner.git
+cd ai-travel-planner
 npm ci
-cp .env.example .env   # fill in values; never commit .env
 ```
+
+### 2. Configure environment variables
+
+Create your local `.env` file from the example:
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and configure the model provider.
+
+#### Groq API configuration (recommended)
+
+1. Visit [Groq Console](https://console.groq.com/keys).
+2. Sign in and create an API key.
+3. Copy the API key into your local `.env` file.
+
+Example configuration:
+
+```env
+MODEL_PROVIDER=groq
+MODEL_NAME=qwen/qwen3.8-27b
+MODEL_API_KEY=your_groq_api_key
+```
+
+Replace `your_groq_api_key` with your own API key.
+
+**Important:**
+
+- Keep your API key private.
+- Never commit `.env` to Git.
+- Do not expose `MODEL_API_KEY` in frontend code or public repositories.
+- Each developer should configure their own API key.
 
 ## Checks (one command each; CI runs exactly these)
 
@@ -20,8 +55,7 @@ cp .env.example .env   # fill in values; never commit .env
 | Tests        | `npm test`             |
 | All four     | `npm run check`        |
 
-`npm run format` fixes formatting. CI: `.github/workflows/ci.yml`. `main` is protected and
-all four checks are required.
+`npm run format` fixes formatting. CI: `.github/workflows/ci.yml`. `main` is protected and all four checks are required.
 
 ## Assistant permissions (`.claude/settings.json`)
 
@@ -32,23 +66,25 @@ all four checks are required.
 ## Secrets and model cost
 
 - Secrets live only in `.env` (gitignored). `.env.example` lists every variable without values.
-- Model: `gemini-2.5-flash` via Google AI Studio (free tier). No billing account is attached to
-  the Google project, so the API key cannot incur charges: the spending cap is **0 USD per
-  month**. If billing is ever attached, set a monthly budget on the provider's dashboard first
-  and update this line. PA#2 makes no model calls; the per-plan cost is measured in PA#3 and
-  written here then.
-- No key has ever been committed. `.env` is gitignored and `.claude/settings.json` denies the
-  assistant read access to it.
+- The application supports configurable model providers through `MODEL_PROVIDER`, `MODEL_NAME`, and `MODEL_API_KEY`.
+- The current development configuration uses **Groq** with `qwen/qwen3.8-27b`.
+- Gemini provider support is also retained in the codebase.
+- Configure your own provider API key before running the application. Provider rate limits and usage quotas may apply.
+- Never commit API keys or other secrets.
+- PA#2 makes no model calls; the per-plan cost is measured in PA#3 and written here then.
 
 ## Run it
 
 ```bash
-npm ci && npm start               # serves the page and the API on PORT (runs with tsx, so keep dev dependencies)
+npm ci
+npm start
 ```
 
-Deployment: set `NODE_ENV=production` (turns the `X-User-Id` dev sign-in off), `SEED_USERS`
-(`id:password,...`, four accounts, passwords never in git), `MODEL_PROVIDER`, `MODEL_NAME`,
-`MODEL_API_KEY` (backend only), `DATA_DIR`. The page is `public/`; it holds no key and no provider name.
+The application serves the page and API on `PORT` (runs with `tsx`, so keep dev dependencies).
+
+Deployment: set `NODE_ENV=production` (turns the `X-User-Id` dev sign-in off), `SEED_USERS` (`id:password,...`, four accounts, passwords never in git), `MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_API_KEY` (backend only), `DATA_DIR`.
+
+The page is `public/`; it holds no key and no provider name.
 
 ## The agent
 
@@ -77,8 +113,7 @@ development (`sample-placeholder-NOT-the-shared-set`).
 Model: **TO FILL** (the value of `MODEL_NAME` in the committed run).
 Formula: `(input tokens x input price + output tokens x output price) / 1,000,000` per plan, with the
 token counts from `summary.json` of the run and the prices from the provider's price page on the
-day of the run. Arithmetic: **TO FILL after the real run** (no real model call was made while
-building this; the free tier of PA#2 has a 0 USD cap).
+day of the run. Arithmetic: **TO FILL after the real run**.
 
 ## Credits
 
