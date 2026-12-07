@@ -277,6 +277,106 @@ describe("GroqModel", () => {
     expect(f.calls).toHaveLength(3);
   });
 
+  it("does not retry a daily token limit and says it is a daily limit", async () => {
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: {
+        error: {
+          message: `Rate limit reached for model in organization ${SECRET} on tokens per day (TPD): Limit 100000, Used 99900, Requested 500. Please try again in 14m24s.`,
+          code: "rate_limit_exceeded",
+        },
+      },
+      headers: { "retry-after": "864" },
+    }));
+
+    const model = new GroqModel({ apiKey: SECRET, fetchImpl: f.impl });
+    const err = await model.next(messages, new AbortController().signal).catch((e: Error) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("429");
+    expect((err as Error).message).toContain("daily");
+    expect((err as Error).message).not.toContain(SECRET);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("does not retry a daily request limit either", async () => {
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: {
+        error: { message: "Limit reached on requests per day (RPD): Limit 1000, Used 1000." },
+      },
+      headers: { "retry-after": "0" },
+    }));
+
+    const err = await new GroqModel({ apiKey: SECRET, fetchImpl: f.impl })
+      .next(messages, new AbortController().signal)
+      .catch((e: Error) => e);
+
+    expect((err as Error).message).toContain("daily");
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("refuses a per-minute wait longer than 30 seconds and names the seconds", async () => {
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: {
+        error: {
+          message:
+            "Limit reached on tokens per minute (TPM): Limit 6000, Used 5900, Requested 400.",
+        },
+      },
+      headers: { "retry-after": "45" },
+    }));
+
+    const err = await new GroqModel({ apiKey: SECRET, fetchImpl: f.impl })
+      .next(messages, new AbortController().signal)
+      .catch((e: Error) => e);
+
+    expect((err as Error).message).toContain("429");
+    expect((err as Error).message).toContain("per-minute");
+    expect((err as Error).message).toContain("45");
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("names a per-minute limit when the retries run out", async () => {
+    const f = fakeFetch(() => ({
+      status: 429,
+      body: {
+        error: {
+          message:
+            "Limit reached on tokens per minute (TPM): Limit 6000, Used 5900, Requested 100.",
+        },
+      },
+      headers: { "retry-after": "0" },
+    }));
+
+    const err = await new GroqModel({ apiKey: SECRET, fetchImpl: f.impl })
+      .next(messages, new AbortController().signal)
+      .catch((e: Error) => e);
+
+    expect((err as Error).message).toContain("per-minute");
+    expect(f.calls).toHaveLength(3);
+  });
+
+  it("does not retry a request that is larger than the model limit", async () => {
+    const f = fakeFetch(() => ({
+      status: 413,
+      body: {
+        error: {
+          message:
+            "Request too large for model on tokens per minute (TPM): Limit 6000, Requested 9000.",
+        },
+      },
+    }));
+
+    const err = await new GroqModel({ apiKey: SECRET, fetchImpl: f.impl })
+      .next(messages, new AbortController().signal)
+      .catch((e: Error) => e);
+
+    expect((err as Error).message).toContain("request too large");
+    expect(f.calls).toHaveLength(1);
+  });
+
   it("stops retrying when the request is aborted during the wait", async () => {
     const f = fakeFetch(() => ({
       status: 429,
