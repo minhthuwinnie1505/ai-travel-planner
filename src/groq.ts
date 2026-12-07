@@ -3,6 +3,10 @@ import type { Message, Model, ModelReply } from "./agent.js";
 const ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const MAX_RETRIES = 2;
 const FALLBACK_RETRY_DELAYS_MS = [2500, 5000];
+/** The step has 90 seconds in all; a longer wait is not taken. */
+const MAX_WAIT_MS = 30_000;
+
+type LimitKind = "daily" | "per-minute" | "request too large" | "unknown";
 
 /**
  * Model provider for Groq.
@@ -75,19 +79,69 @@ export class GroqModel implements Model {
         };
       }
 
-      if (res.status === 429 && attempt < MAX_RETRIES) {
-        const errorBody = await res.text().catch(() => "");
-        const delayMs = getRetryDelay(res, errorBody, attempt);
+      const errorBody =
+        res.status === 429 || res.status === 413 ? await res.text().catch(() => "") : "";
+      const kind = classifyLimit(res.status, errorBody);
 
-        console.warn(`[Groq] HTTP 429; retrying in ${delayMs}ms.`);
-        await wait(delayMs, signal);
-        continue;
+      if (res.status === 429 && (kind === "per-minute" || kind === "unknown")) {
+        const delayMs = getRetryDelay(res, errorBody, Math.min(attempt, MAX_RETRIES - 1));
+
+        if (delayMs > MAX_WAIT_MS) {
+          console.error(`[Groq] HTTP 429 (${kind}); the provider asks for ${delayMs}ms, too long.`);
+          throw new Error(describeFailure(res.status, kind, delayMs));
+        }
+
+        if (attempt < MAX_RETRIES) {
+          console.warn(`[Groq] HTTP 429; retrying in ${delayMs}ms.`);
+          await wait(delayMs, signal);
+          continue;
+        }
       }
 
-      console.error(`[Groq] HTTP ${res.status}`);
-      throw new Error(`Groq request failed with status ${res.status}`);
+      console.error(`[Groq] HTTP ${res.status}${kind === "unknown" ? "" : ` (${kind})`}`);
+      throw new Error(describeFailure(res.status, kind));
     }
   }
+}
+
+/**
+ * Decide which limit was hit from fixed phrases in the provider's message.
+ * Only the result (a fixed word) leaves this function, never the body itself.
+ */
+function classifyLimit(status: number, body: string): LimitKind {
+  if (/per day|\(TPD\)|\(RPD\)/i.test(body)) {
+    return "daily";
+  }
+
+  if (status === 413 || /request too large/i.test(body)) {
+    return "request too large";
+  }
+
+  if (status === 429 && /per minute|\(TPM\)|\(RPM\)/i.test(body)) {
+    return "per-minute";
+  }
+
+  return "unknown";
+}
+
+function describeFailure(status: number, kind: LimitKind, delayMs?: number): string {
+  const base = `Groq request failed with status ${status}`;
+
+  if (kind === "unknown") {
+    return base;
+  }
+
+  if (kind === "daily") {
+    return `${base}: daily limit reached; waiting does not help, try again later or use another model.`;
+  }
+
+  if (kind === "request too large") {
+    return `${base}: request too large for the model; send fewer or shorter results.`;
+  }
+
+  return delayMs === undefined
+    ? `${base}: per-minute limit; still limited after the retries.`
+    : `${base}: per-minute limit; the provider asks to wait ${Math.ceil(delayMs / 1000)} seconds, too long for this step.`;
 }
 
 function getRetryDelay(res: Response, body: string, attempt: number): number {
