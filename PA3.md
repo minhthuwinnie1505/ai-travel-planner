@@ -28,7 +28,7 @@ Items marked **TO DO** need a person (a deployment, a real model run, a video); 
 
 ## Data
 
-Shared set, version `atp-2026-11-24-b2ef9a68`, in `data/shared/`, unedited (README "Dataset").
+Shared set, version `atp-2026-11-24-c74c2d85`, in `data/shared/`, unedited: the product owners' `data/` at commit `50d277c` (9 December 2026), plus the dev set's `weather.json` copied in as `travel-eval/dev-set/README.md` says (README "Dataset").
 The cost of a stop is the menu items chosen: a ticket is a menu item in this set, so `ticket_price_vnd`
 is never added (it would count twice). Travel time is `minutes[from][to]` of the published matrix.
 Closing times after 24:00 mean the next morning.

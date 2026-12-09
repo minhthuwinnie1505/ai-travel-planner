@@ -1,23 +1,21 @@
-# AI Travel Planner — Bộ dữ liệu địa điểm TP.HCM
+# AI Travel Planner — Bộ dữ liệu địa điểm dùng chung (lớp 2609-AWAD-23KTPM1)
 
-Bộ dữ liệu dùng chung cho các team (lớp 2609-AWAD-23KTPM1), do nhóm product owner (Lê Nhựt Duy, Nguyễn Thành Dâng, Trương Thành Đạt) công bố.
-
-- Ngày kiểm tra: **24/11/2026**.
-- Thấy giờ mở cửa hoặc giá bị sai: báo dưới bài đăng *"AI Travel Planner — questions for the product owners"* trong group Facebook của môn (`#AWAD23KTPM1`), kèm `id` của địa điểm.
+Nhóm product owner (Lê Nhựt Duy, Nguyễn Thành Dâng, Trương Thành Đạt) công bố bộ dữ liệu này cho tất cả các team, theo yêu cầu ở mục 6 của brief.
+Ngày kiểm tra: **24/11/2026**. Nếu thấy giờ mở cửa hoặc giá bị sai, vui lòng báo dưới bài đăng *"AI Travel Planner — questions for the product owners"* trong group Facebook của môn (`#AWAD23KTPM1`), kèm `id` của địa điểm.
 
 ## Các file
 
-| File | Nội dung | Tool dùng tới |
+| File | Nội dung | Tool sử dụng |
 | --- | --- | --- |
-| `places.json` | 150 địa điểm: loại, quận, địa chỉ, toạ độ, mô tả, giờ mở cửa từng ngày, giá vé, trong nhà/ngoài trời, mức giá, sở thích, nguồn | `search_places` |
-| `menu_items.json` | 602 món hoặc loại vé, giá là số nguyên VND, nối với địa điểm qua `place_id` | `get_menu`, `compute_cost` |
+| `places.json` | 150 địa điểm: category, quận, địa chỉ, tọa độ, giờ mở cửa từng ngày trong tuần, giá vé, trong nhà/ngoài trời, mức giá, sở thích, ảnh, nguồn | `search_places` |
+| `menu_items.json` | Các món hoặc loại vé, giá là số nguyên VND, liên kết qua `place_id` | `get_menu`, `compute_cost` |
 | `travel_time_matrix.json` | Thời gian đi xe máy (phút) và quãng đường (mét) giữa mọi cặp địa điểm | `get_travel_time` |
+| `images/` | Ảnh có giấy phép mở (Wikimedia Commons, một ít từ Openverse/Flickr) cho **63/150 địa điểm** (11 ảnh lấy từ trang chính thức, ghi `license: "chưa rõ…"` — cần xin phép hoặc thay trước khi dùng công khai); thông tin credit nằm trong `images[]` của từng địa điểm. Phần lớn quán ăn không có ảnh giấy phép mở: hãy hiển thị ảnh đại diện theo category | trang chi tiết |
+| `csv/` | Cùng dữ liệu ở dạng CSV (UTF-8 có BOM, mở được bằng Excel/Google Sheets) để xem nhanh | — |
 
-Tất cả là JSON, mã hoá UTF-8.
+## Category (12 loại)
 
-## Loại địa điểm (12 loại)
-
-| `category` | `category_vi` | Số lượng |
+| `category` | Tên tiếng Việt | Số lượng |
 | --- | --- | --- |
 | `museum` | Bảo tàng | 12 |
 | `landmark` | Địa danh & công trình | 12 |
@@ -32,137 +30,53 @@ Tất cả là JSON, mã hoá UTF-8.
 | `cafe` | Cà phê & trà | 18 |
 | `nightlife` | Bar & về đêm | 7 |
 
-## `places.json`
+## Các trường trong `places.json`
 
-Một mảng 150 object. Ví dụ rút gọn:
-
-```json
-{
-  "id": "p001",
-  "name": "Bảo tàng Chứng tích Chiến tranh",
-  "name_en": "War Remnants Museum",
-  "category": "museum",
-  "category_vi": "Bảo tàng",
-  "district": "Quận 3",
-  "address": "28 Võ Văn Tần, phường Xuân Hòa, Quận 3, TP.HCM",
-  "lat": 10.7795,
-  "lon": 106.692,
-  "coord_precision": "poi",
-  "description": "Bảo tàng trưng bày hình ảnh, hiện vật về hậu quả các cuộc chiến tranh…",
-  "indoor_outdoor": "indoor",
-  "ticket_price_vnd": 60000,
-  "price_level": 2,
-  "typical_duration_min": 120,
-  "opening_hours": { "mon": [["07:30", "17:30"]], "…": "…", "sun": [["07:30", "17:30"]] },
-  "opening_hours_note": "Mở cửa hằng ngày; quầy vé đóng lúc 17:00.",
-  "interests": ["history", "culture"],
-  "sources": [{ "url": "https://ticket.baotangchungtichchientranh.vn/", "covers": ["prices", "menu"] }]
-}
-```
-
-| Trường | Kiểu | Ý nghĩa |
+| Trường | Kiểu | Ghi chú |
 | --- | --- | --- |
-| `id` | string | `p001`…`p150`, cố định, dùng làm khoá |
-| `name` | string | Tên tiếng Việt |
-| `name_en` | string \| null | Tên tiếng Anh; `null` ở 12 điểm không có tên tiếng Anh |
-| `category`, `category_vi` | string | Xem bảng ở trên |
-| `district` | string | **Tên quận cũ** (Quận 1, Bình Thạnh, Thủ Đức (Quận 2)…) như mọi người vẫn gọi; có 20 giá trị khác nhau |
-| `address` | string | Địa chỉ đầy đủ |
-| `lat`, `lon` | number | Toạ độ WGS84 (cùng hệ với OpenStreetMap, Google Maps) |
-| `coord_precision` | `"poi"` \| `"street"` | `poi` = đúng toà nhà hoặc lối vào; `street` = chỉ biết tới tên đường (5 điểm: p054, p055, p059, p061, p062) |
-| `description` | string | Mô tả ngắn 1–2 câu, dùng được để hiển thị |
-| `indoor_outdoor` | `"indoor"` \| `"outdoor"` | Dùng cho luật né mưa: chặn điểm `outdoor` khi khả năng mưa trên 60% |
-| `ticket_price_vnd` | integer | Giá vé người lớn; `0` = vào cửa miễn phí (kể cả nhà hàng, quán cà phê). **Xem mục "Lưu ý khi tính tiền"** |
-| `price_level` | 1–4 | Mức chi tiêu thường gặp mỗi người: 1 < 50k, 2 = 50–150k, 3 = 150–400k, 4 > 400k VND |
-| `typical_duration_min` | integer | Thời gian tham quan thường mất (phút) |
-| `opening_hours` | object | Xem mục "Đọc giờ mở cửa" |
-| `opening_hours_note` | string \| null | Ngoại lệ: ngày lễ, giờ bán vé cuối, giờ lễ… `null` ở 5 điểm |
-| `interests` | string[] | Chọn trong: `history`, `culture`, `art`, `architecture`, `religion`, `nature`, `photography`, `food`, `street_food`, `cafe`, `nightlife`, `shopping`, `entertainment`, `local_life`, `family`, `music`, `view` |
-| `sources` | object[] | Link đã đọc để lấy thông tin: `url` + `covers` (phần thông tin link đó cung cấp: `hours`, `prices`, `menu`, `address`, `status`). Mỗi điểm có ít nhất 1 nguồn; dùng để đối chiếu khi nghi dữ liệu sai |
-
-### Đọc giờ mở cửa
-
-`opening_hours` có 7 khoá `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Mỗi khoá là danh sách khung giờ `["HH:MM", "HH:MM"]` theo **giờ Việt Nam (UTC+7)**.
-
-| Giá trị | Nghĩa |
-| --- | --- |
-| `[["07:30", "17:30"]]` | Mở 07:30, đóng 17:30 |
-| `[["06:00", "11:00"], ["14:00", "20:00"]]` | Mở hai buổi, nghỉ trưa |
-| `[]` | Nghỉ cả ngày hôm đó |
-| `[["17:00", "26:00"]]` | **Giờ đóng quá 24 = sang ngày hôm sau**: mở 17:00, đóng 02:00 sáng hôm sau. Khung này thuộc về ngày mở cửa (vd. tối thứ Bảy), không phải ngày hôm sau |
-| `[["00:00", "24:00"]]` | Mở cả ngày |
-
-Các khung trong một ngày không chồng nhau và giờ mở luôn trước giờ đóng.
+| `id` | string | `p001`…`p150`, cố định — dùng làm khóa |
+| `name`, `name_en` | string | tên chính thức tiếng Việt; tên tiếng Anh hoặc null |
+| `category`, `category_vi` | string | xem bảng ở trên |
+| `district` | string | **tên quận cũ** (Quận 1, Bình Thạnh, Thủ Đức (Quận 2)…) như mọi người vẫn gọi; địa chỉ đầy đủ nằm ở `address` |
+| `lat`, `lon` | number | hệ tọa độ WGS84 |
+| `coord_precision` | `"poi"` \| `"street"` | `poi` = đúng tòa nhà/lối vào (lấy từ OSM, trang Foody hoặc bản đồ chính thức, đã kiểm tra chéo bằng reverse geocoding); `street` = chỉ biết tên đường (5 địa điểm, đã đánh dấu để kiểm tra tay) |
+| `indoor_outdoor` | `"indoor"` \| `"outdoor"` | validator sẽ chặn các điểm `outdoor` khi khả năng mưa trên 60% |
+| `ticket_price_vnd` | integer | giá vé người lớn; 0 = vào cửa miễn phí (kể cả nhà hàng/quán cà phê) |
+| `price_level` | 1–4 | mức chi tiêu thường gặp mỗi người: 1 < 50k, 2 = 50–150k, 3 = 150–400k, 4 > 400k VND |
+| `typical_duration_min` | integer | thời gian tham quan thường mất (phút) |
+| `opening_hours` | object | `mon`…`sun` → danh sách `["HH:MM","HH:MM"]`; `[]` = nghỉ ngày đó; giờ đóng cửa sau nửa đêm ghi quá 24 (`["17:00","26:00"]` = 17:00–02:00); mở cả ngày = `["00:00","24:00"]` |
+| `opening_hours_note` | string \| null | ngoại lệ (ngày lễ, giờ bán vé cuối, …) |
+| `interests` | string[] | chọn trong: history, culture, art, architecture, religion, nature, photography, food, street_food, cafe, nightlife, shopping, entertainment, local_life, family, music, view |
+| `images` | object[] | `file`, `author`, `license`, `license_url`, `page` (phải ghi credit) |
+| `sources` | object[] | `url` + phần thông tin nguồn đó cung cấp (`covers`: hours, prices, menu, address, status) |
+| `checked_at` | date | ngày đọc nguồn |
+| `verification` | object | `status: "web_sourced"`, `confidence: high/medium/low`, `human_checked` |
+| `notes` | string \| null | nguồn mâu thuẫn, địa điểm được thay thế, lưu ý khác |
 
 ## `menu_items.json`
 
-Một mảng 602 object:
-
-```json
-{ "item_id": "p001-m1", "place_id": "p001", "name": "Vé thông thường (người lớn)", "kind": "ticket", "price_vnd": 60000 }
-```
-
-| Trường | Ý nghĩa |
-| --- | --- |
-| `item_id` | Khoá của món, dạng `<place_id>-m<số>` |
-| `place_id` | Trỏ tới `id` trong `places.json` (mọi món đều trỏ đúng) |
-| `name` | Tên món hoặc loại vé |
-| `kind` | `ticket` (vé, 191 món), `food` (209), `drink` (141), `service` (dịch vụ như workshop, trò chơi; 61) |
-| `price_vnd` | Số nguyên VND, ≥ 0. Không có số thập phân |
-
-Quán ăn, cà phê, bar và trung tâm thương mại có 3–8 món. Điểm tham quan có thể chỉ có 1 món, thường là `"Vào cửa"` giá 0.
-
-## Lưu ý khi tính tiền
-
-**Giá vé đã nằm trong menu, đừng cộng thêm `ticket_price_vnd`.** Cả 32 điểm có vé đều có một món trong `menu_items.json` cùng giá với `ticket_price_vnd`: thường là món `kind: "ticket"`, riêng 4 xưởng gốm p059–p062 là món `kind: "service"` (giá vé chính là giá buổi làm gốm).
-
-- Tính chi phí một điểm = **tổng các món người dùng chọn trong menu**. Nếu tính `ticket_price_vnd + các món đã chọn` thì tiền vé bị cộng hai lần.
-- `ticket_price_vnd` chỉ để hiển thị nhanh ("Vé 60.000đ") hoặc lọc theo giá.
-
-Giá là **ước tính để lên kế hoạch**, không phải báo giá. Quán chỉ có giá trên app giao đồ ăn (ShopeeFood, GrabFood) thì giá thường cao hơn giá tại quán, nên kế hoạch dựa trên các giá này sẽ ước dư, an toàn cho ngân sách. Vì vậy có vài giá số lẻ như 193.320đ.
+`{ "item_id": "p001-m1", "place_id": "p001", "name": "Vé người lớn", "kind": "ticket" | "food" | "drink" | "service", "price_vnd": 60000 }`
+Giá là số nguyên VND. Khi nguồn chỉ ghi khoảng giá, dữ liệu dùng mức giá phổ biến và có ghi rõ trong `notes` của địa điểm.
 
 ## `travel_time_matrix.json`
 
-```json
-{
-  "mode": "motorbike",
-  "unit": { "minutes": "min", "distance": "m" },
-  "place_ids": ["p001", "p002", "…"],
-  "minutes": [[0, 8, 8, "…"], "…"],
-  "distance_m": [[0, 2389, 1842, "…"], "…"]
-}
-```
-
-- `place_ids[i]` ứng với hàng `i` và cột `i` của `minutes` và `distance_m`. Đi từ điểm A tới điểm B: `minutes[indexOf(A)][indexOf(B)]`. **Tra chỉ số bằng `place_ids`**, đừng giả định thứ tự trùng với `places.json`.
-- `minutes`: thời gian đi xe máy, số nguyên phút, từ 3 tới 176. Đường chéo = 0.
-- `distance_m`: quãng đường, số nguyên mét.
-- Hai chiều A→B và B→A có thể khác nhau (đường một chiều), lệch nhau không quá 7 phút.
-- Cách tính: OSRM (profile ô tô trên đường OpenStreetMap) rồi quy đổi sang xe máy theo `minutes = ceil(phút_ô_tô × 1.4 + 3)`. Hệ số 1.4 bù cho kẹt xe, 3 phút là thời gian lấy và gửi xe.
-
-**Có 4 cặp điểm nằm chung một toà nhà, quãng đường bằng 0 m** (thời gian vẫn là 3 phút):
-
-| Điểm | Điểm |
-| --- | --- |
-| p021 Landmark 81 SkyView | p069 Vincom Center Landmark 81 |
-| p052 CGV Vincom Đồng Khởi | p068 Vincom Center Đồng Khởi |
-| p067 Saigon Centre – Takashimaya | p131 L'Usine Saigon Centre |
-| p098 Ốc Oanh | p099 Phố ẩm thực Vĩnh Khánh |
-
-Dữ liệu này đúng, nhưng code nào chia cho quãng đường (vd. tính tốc độ) phải xử lý trường hợp 0 để không bị lỗi chia cho 0. Hai điểm chung toà nhà cũng có toạ độ gần như trùng nhau trên bản đồ.
+`place_ids[i]` ứng với hàng/cột `i` của `minutes` và `distance_m`. Ma trận được tính bằng OSRM (profile ô tô trên mạng đường OpenStreetMap) rồi quy đổi sang thời gian đi xe máy:
+`minutes = ceil(car_minutes × 1.4 + 3)` — hệ số 1.4 bù cho kẹt xe trong thành phố (tốc độ của OSRM là tốc độ đường trống), 3 phút là thời gian xuất phát và gửi xe. Đường chéo = 0.
 
 ## Quyết định của product owner (áp dụng cho mọi team)
 
-1. **Số món trong menu.** Quán ăn, cà phê, bar, trung tâm thương mại có 3–8 món. Điểm tham quan có thể có ít hơn, tối thiểu 1 món. Một địa điểm được đưa vào lịch trình khi có giờ mở cửa và ít nhất một món.
-2. **Không có show không giờ cố định.** Sân khấu chỉ mở vào ngày diễn đã được thay bằng địa điểm có giờ mở cửa cố định, để kiểm tra được điều kiện "trong giờ mở cửa".
+1. **Số món trong menu.** Quán ăn, quán cà phê, bar và trung tâm thương mại có 3–8 món có giá. Điểm tham quan (bảo tàng, địa danh, chùa/nhà thờ, công viên, chợ, vui chơi, nghệ thuật) có thể có ít hơn, tối thiểu 1 món, nếu đó là tất cả những gì du khách phải trả — phần lớn là miễn phí (`"Vào cửa"`, 0 VND). Một địa điểm được làm candidate khi có giờ mở cửa và ít nhất một món.
+2. **Không đưa vào các show không có giờ cố định.** Các sân khấu chỉ mở vào ngày diễn đã được thay bằng địa điểm có giờ mở cửa cố định, để có thể kiểm tra điều kiện "trong giờ mở cửa".
 3. **Dùng tên quận cũ** (trước đợt sắp xếp năm 2025), vì người dùng và các nguồn vẫn gọi như vậy.
-4. **Giá chỉ là ước tính** (xem "Lưu ý khi tính tiền").
-5. **Saigon Square xếp vào `market`**, không phải trung tâm thương mại: đây là khu sạp hàng, không có giá cố định.
+4. **Giá chỉ là ước tính để lên kế hoạch,** không phải báo giá. Với các quán chỉ có giá trên app giao đồ ăn (ShopeeFood/GrabFood), giá thường **cao hơn** giá tại quán (có món gần gấp đôi), nên kế hoạch dựa trên các giá này sẽ ước dư, an toàn cho ngân sách; mỗi địa điểm như vậy đều ghi rõ trong `notes`.
+5. **Saigon Square được xếp vào `market`,** không phải trung tâm thương mại: đây là khu sạp hàng, không có giá cố định.
 
-## Cách thu thập dữ liệu
+## Cách kiểm tra dữ liệu
 
-Mỗi địa điểm được tra cứu trên web ngày 24/11/2026: ưu tiên website và fanpage chính thức, sau đó tới app giao đồ ăn, rồi tin tức và cẩm nang du lịch 2025–2026. Giờ mở cửa và giá đều lấy từ một nguồn có trong `sources`. Không có dữ liệu nào lấy từ Google Maps hay Google Places.
+Mỗi địa điểm được tra cứu trên web vào ngày 24/11/2026: ưu tiên website và fanpage chính thức, sau đó đến app giao đồ ăn, rồi tin tức và cẩm nang du lịch năm 2025–2026. Mọi giờ mở cửa và giá đều lấy từ một nguồn có trong `sources`. Giá trị nào không tìm được nguồn thì bỏ trống chứ không đoán, và địa điểm đã đóng cửa thì được thay thế (xem `notes`). Trường `verification.confidence` cho biết mức độ tin cậy của từng địa điểm: `low` nghĩa là các nguồn mâu thuẫn hoặc đã cũ. Không có dữ liệu nào lấy từ Google Maps / Google Places.
 
-## Ghi nguồn trong sản phẩm
+## Ghi nguồn (hiển thị trong sản phẩm của các team)
 
 - Dữ liệu bản đồ và đường đi: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, giấy phép ODbL. Định tuyến: [OSRM](https://project-osrm.org/).
-- Thời tiết (nếu team dùng `get_weather`, không có trong thư mục này): [Open-Meteo](https://open-meteo.com/), CC BY 4.0.
+- Ảnh: [Wikimedia Commons](https://commons.wikimedia.org/) — tác giả và giấy phép của từng ảnh nằm trong `images[]`.
+- Thời tiết (dùng cho `get_weather`, không có trong thư mục này): [Open-Meteo](https://open-meteo.com/), CC BY 4.0.
