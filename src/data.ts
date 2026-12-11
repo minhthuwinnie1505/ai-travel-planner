@@ -145,12 +145,36 @@ export function loadDataset(dir: string): Dataset {
   return { version: String(raw.version ?? "unversioned"), places: raw.places.map(normalizePlace) };
 }
 
-/** Reads `<dir>/weather.json`: `{ "hourly": [{ "time", "precipProb" }] }`. The agent command uses this, never the live forecast. */
-export function loadWeather(dir: string): Forecast {
-  return readJson(dir, "weather.json") as Forecast;
+interface WeatherDays {
+  hourly?: ForecastHour[];
+  days?: Record<string, { holiday?: string | null; rain?: (number | null)[] }>;
 }
 
-/** Reads `<dir>/holidays.json`: `[{ "date", "name" }]`. */
+/**
+ * Reads `<dir>/weather.json`. The published file is `{ "days": { "<date>": { "holiday", "rain": [24 percents] } } }`;
+ * the older `{ "hourly": [{ "time", "precipProb" }] }` is still read. The agent command uses this, never the live
+ * forecast. An hour without a number has no entry, so no rule can guess it.
+ */
+export function loadWeather(dir: string): Forecast {
+  const raw = readJson(dir, "weather.json") as WeatherDays;
+  if (!raw.days) return raw as Forecast;
+  const hourly: ForecastHour[] = [];
+  for (const [date, day] of Object.entries(raw.days).sort(([a], [b]) => a.localeCompare(b))) {
+    (day.rain ?? []).forEach((p, h) => {
+      if (typeof p === "number") {
+        hourly.push({ time: `${date}T${String(h).padStart(2, "0")}:00`, precipProb: p });
+      }
+    });
+  }
+  return { hourly };
+}
+
+/** Reads `<dir>/holidays.json` (`[{ "date", "name" }]`) when there is one, else the holidays of `weather.json`. */
 export function loadHolidays(dir: string): Holiday[] {
-  return readJson(dir, "holidays.json") as Holiday[];
+  if (existsSync(join(dir, "holidays.json"))) return readJson(dir, "holidays.json") as Holiday[];
+  const raw = readJson(dir, "weather.json") as WeatherDays;
+  return Object.entries(raw.days ?? {})
+    .filter(([, d]) => typeof d.holiday === "string" && d.holiday !== "")
+    .map(([date, d]) => ({ date, name: d.holiday as string }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }

@@ -8,6 +8,9 @@ import { modelFromEnv } from "./config.js";
 import type { Stop } from "./schedule.js";
 import { scheduleTask, shortlistTask, type AgentRequest } from "./tasks.js";
 import { createTools, type ToolContext } from "./tools.js";
+import { parseTripRequest, tripCostLenient } from "./trip.js";
+import { tripTask } from "./tripTask.js";
+import { createTripTools } from "./tripTools.js";
 import type { Violation } from "./validator.js";
 
 /**
@@ -73,18 +76,124 @@ interface PlanRecord {
   seconds: number;
 }
 
-export async function runBatch(opts: {
+export interface BatchOptions {
   dataDir: string;
   requestsFile: string;
   outDir: string;
   modelFactory: () => Model;
-}): Promise<BatchSummary> {
-  const dataset = loadDataset(opts.dataDir);
-  const forecast: Forecast | null = safe(() => loadWeather(opts.dataDir));
-  const holidays: Holiday[] = safe(() => loadHolidays(opts.dataDir)) ?? [];
+}
+
+/** True when every line has `budget`: the published format of travel-eval/README.md. */
+function isPublishedFormat(lines: string[]): boolean {
+  return (
+    lines.length > 0 &&
+    lines.every((l) => {
+      try {
+        const r: unknown = JSON.parse(l);
+        return typeof r === "object" && r !== null && "budget" in r;
+      } catch {
+        return false;
+      }
+    })
+  );
+}
+
+/**
+ * The agent command (docs/contract/agent-command.md). A file whose lines all have `budget` is run in the
+ * published format, one agent run per request; any other file is read in the older shape.
+ */
+export async function runBatch(opts: BatchOptions): Promise<BatchSummary> {
   const lines = readFileSync(opts.requestsFile, "utf8")
     .split("\n")
     .filter((l) => l.trim() !== "");
+  return isPublishedFormat(lines) ? runTripBatch(opts, lines) : runLegacyBatch(opts, lines);
+}
+
+/** The published format: one agent run for each request, with the three limits for the whole request. */
+async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchSummary> {
+  const dataset = loadDataset(opts.dataDir);
+  const forecast: Forecast | null = safe(() => loadWeather(opts.dataDir));
+  const holidays: Holiday[] = safe(() => loadHolidays(opts.dataDir)) ?? [];
+  const requests = lines.map((l, i) => parseTripRequest(l, i + 1)); // fail before any model is called
+
+  mkdirSync(opts.outDir, { recursive: true });
+  const plansOut: string[] = [];
+  const logOut: string[] = [];
+  const detailsOut: string[] = [];
+  const usage: Usage = { inputTokens: 0, outputTokens: 0 };
+  let modelName = "none";
+  let ok = 0;
+  let withWarning = 0;
+  let failed = 0;
+  const started = Date.now();
+
+  for (const req of requests) {
+    const model = opts.modelFactory();
+    modelName = model.name;
+    const ctx = { req, places: dataset.places, forecast, holidays };
+    const res = await runAgent({ model, tools: createTripTools(ctx), task: tripTask(ctx) });
+
+    for (const c of res.toolCalls) {
+      logOut.push(JSON.stringify({ requestId: req.id, seq: c.seq, tool: c.name, args: c.args }));
+    }
+    usage.inputTokens += res.usage.inputTokens;
+    usage.outputTokens += res.usage.outputTokens;
+
+    if (res.draft === null) {
+      failed++;
+    } else {
+      // toolCalls and seconds come from the run itself, never from the model or by hand.
+      plansOut.push(
+        JSON.stringify({
+          requestId: req.id,
+          stops: res.draft,
+          perPersonCost: tripCostLenient(
+            dataset.places,
+            res.draft,
+            req.members.map((m) => m.id),
+          ),
+          toolCalls: res.toolCalls.length,
+          seconds: Math.round(res.seconds * 100) / 100,
+        }),
+      );
+      if (res.warning === null && res.violations.length === 0) ok++;
+      else withWarning++;
+    }
+    detailsOut.push(
+      JSON.stringify({
+        requestId: req.id,
+        warning: res.warning,
+        violations: res.violations,
+        repairRounds: res.repairRounds,
+        modelCalls: res.modelCalls,
+        usage: res.usage,
+      }),
+    );
+  }
+
+  const text = (rows: string[]) => (rows.length > 0 ? `${rows.join("\n")}\n` : "");
+  writeFileSync(join(opts.outDir, "plans.jsonl"), text(plansOut));
+  writeFileSync(join(opts.outDir, "tool-log.jsonl"), text(logOut));
+  writeFileSync(join(opts.outDir, "details.jsonl"), text(detailsOut));
+  const summary: BatchSummary = {
+    requests: requests.length,
+    ok,
+    withWarning,
+    failed,
+    model: modelName,
+    datasetVersion: dataset.version,
+    usage,
+    seconds: (Date.now() - started) / 1000,
+  };
+  writeFileSync(join(opts.outDir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
+  return summary;
+}
+
+/** The older request shape (date, groupTotal, members): shortlist step, then schedule step. */
+async function runLegacyBatch(opts: BatchOptions, lines: string[]): Promise<BatchSummary> {
+  const dataset = loadDataset(opts.dataDir);
+  const forecast: Forecast | null = safe(() => loadWeather(opts.dataDir));
+  const holidays: Holiday[] = safe(() => loadHolidays(opts.dataDir)) ?? [];
   const requests = lines.map((l, i) => parseRequestLine(l, i + 1)); // fail before any model is called
 
   mkdirSync(opts.outDir, { recursive: true });

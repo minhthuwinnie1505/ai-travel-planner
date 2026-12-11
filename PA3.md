@@ -22,19 +22,30 @@ Items marked **TO DO** need a person (a deployment, a real model run, a video); 
 | 2   | Agent, 7 tools, limits   | `src/agent.ts`, `src/tools.ts`, `src/tasks.ts`; README "The agent"; cost: README "Cost of one plan" (open) |
 | 3   | Two confirmations        | `src/plans.ts`, `src/savePlan.ts`; `test/confirmations.test.ts`, `confirm-failures.test.ts`                |
 | 4   | Validator V1 to V5       | `src/validator.ts`; `test/validator.test.ts` (26), `save-validator.test.ts`                                |
-| 5   | Agent command, eval      | `src/cli.ts`, `test/batch.test.ts`; first eval run **TO DO**                                               |
+| 5   | Agent command, eval      | `src/cli.ts`, `test/batch.test.ts`; committed run and eval report **TO DO** (needs the model key)          |
 | 6   | Tests first              | `git log`: each `test:` commit precedes its `feat:` commit, red then green                                 |
 | 7   | AI-LOG                   | `AI-LOG.md` entries 3 to 5                                                                                 |
 
 ## Data
 
-Shared set, version `atp-2026-11-24-b2ef9a68`, in `data/shared/`, unedited (README "Dataset").
+Shared set, version `atp-2026-11-24-c74c2d85`, in `data/shared/`, unedited: the product owners' `data/` at commit `50d277c` (9 December 2026), plus the dev set's `weather.json` copied in as `travel-eval/dev-set/README.md` says (README "Dataset").
 The cost of a stop is the menu items chosen: a ticket is a menu item in this set, so `ticket_price_vnd`
 is never added (it would count twice). Travel time is `minutes[from][to]` of the published matrix.
 Closing times after 24:00 mean the next morning.
 
-## Still assumed (the files `travel-eval/` and `eval.mjs` were not available)
+## The batch run and its eval
 
-The request file and `plans.jsonl` / `tool-log.jsonl` shapes (`parseRequestLine` and `src/cli.ts`), the
-shape of the tool arguments and results (the names follow the brief), and the amount V4 compares to the caps. The first run against `eval.mjs` will show which
-are wrong; the weather file in the data folder is also unknown (without one, rain is not checked in a batch).
+`npm run agent -- --data data/shared --requests travel-eval/dev-set/requests.jsonl --out runs/dev-1`, then
+`eval.mjs` on the output (README "Batch run"). One agent run per request, so the 12 tool calls, 2 repair
+rounds and 90 seconds are counted for the whole plan, as `eval.mjs` counts them. A batch has no human, so it
+does not stop at the shortlist confirmation; the web app keeps both confirmations.
+
+Choices where the brief and `eval.mjs` leave room (`docs/contract/trip-tools.md`):
+
+- A member's limit is the lowest cap in the group (`--cap-reading lowest`, the eval's default).
+- `NO_ITEM` is asked of every member at every stop, which is stricter than the eval; a plan that keeps it
+  passes both.
+- `get_profile` takes a `member` as the eval requires, but only answers for a member of the request being
+  planned. The model never names a user or a group.
+- The rain rule applies only on dates inside `asOf` to `asOf` + 6, as in the eval.
+- The committed run in `runs/` is **TO DO**: it needs the model key, which is not in the repository.

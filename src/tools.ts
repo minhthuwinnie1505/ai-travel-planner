@@ -50,7 +50,7 @@ export interface Tool {
 }
 
 /** Ties `run` to the type of its own schema, so no tool needs `any`. */
-function defineTool<S extends z.ZodType>(t: {
+export function defineTool<S extends z.ZodType>(t: {
   description: string;
   schema: S;
   run: (args: z.infer<S>) => Promise<unknown> | unknown;
