@@ -97,8 +97,16 @@ places, review and edit the schedule, Save (which re-runs the validator).
 
 Validator rules V1 to V5: `src/validator.ts` (tests: `test/validator.test.ts`, `test/save-validator.test.ts`).
 
-Batch run: `npm run agent -- --data <dir> --requests <requests.jsonl> --out <dir>`
-(`docs/contract/agent-command.md`).
+Batch run (needs `MODEL_PROVIDER`, `MODEL_NAME` and `MODEL_API_KEY` in `.env`):
+
+```
+npm run agent -- --data data/shared --requests travel-eval/dev-set/requests.jsonl --out runs/dev-1
+node travel-eval/eval.mjs --data data/shared --requests travel-eval/dev-set/requests.jsonl \
+  --plans runs/dev-1/plans.jsonl --tools runs/dev-1/tool-log.jsonl --json runs/dev-1/eval.json | tee runs/dev-1/eval-report.txt
+```
+
+`eval.mjs` needs Node 22 or later. Try one request first: copy its line to a file of its own. Contract:
+`docs/contract/agent-command.md`, `docs/contract/trip-tools.md`.
 
 ## Dataset
 
