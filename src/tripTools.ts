@@ -26,7 +26,7 @@ export interface TripToolContext {
   holidays: Holiday[];
 }
 
-const MAX_RESULTS = 15;
+const MAX_RESULTS = 10;
 const id = z.string().min(1).max(64);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const time = z.string().regex(/^\d{2}:\d{2}$/);
