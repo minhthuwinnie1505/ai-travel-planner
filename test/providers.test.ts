@@ -128,7 +128,7 @@ describe("GeminiModel", () => {
 });
 
 describe("GroqModel", () => {
-  it("sends the key in a header, never in the URL, and asks for JSON output", async () => {
+  it("sends the key in a header, never in the URL, and requests one JSON object", async () => {
     const f = fakeFetch(() => ({
       body: {
         choices: [
@@ -151,8 +151,11 @@ describe("GroqModel", () => {
     expect((call.init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SECRET}`);
 
     const sent = JSON.parse(String(call.init.body));
-    expect(sent.response_format.type).toBe("json_object");
+
+    expect(sent.response_format).toBeUndefined();
     expect(sent.messages[0].role).toBe("system");
+    expect(sent.messages[0].content).toContain("exactly ONE JSON object");
+    expect(sent.messages[0].content).toContain("Never call multiple tools");
     expect(sent.messages[3].role).toBe("user");
     expect(sent.messages[3].content).toContain("TOOL RESULT");
   });

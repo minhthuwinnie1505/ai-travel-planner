@@ -1,34 +1,70 @@
-// AI Travel Planner: the screens. No framework, no external script. Data is written into the page with
-// textContent only (never as markup), and the only server calls are the endpoints in docs/contract/.
+// AI Travel Planner: the screens. No framework, no external script.
+// Data is written into the page with textContent only (never as markup),
+// and the only server calls are the endpoints in docs/contract/.
+
 const state = {
   token: null,
   userId: null,
   tab: "search",
   groupId: null,
-  proposal: null, // { id, places, warning, marks: { [placeId]: "pin" | "remove" } }
-  draft: null, // { plan, stops, members, key }
+  proposal: null,
+  draft: null,
 };
-const details = new Map(); // place id -> detail, so a menu is fetched once
+
+const details = new Map();
 
 const $ = (sel) => document.querySelector(sel);
 const fmt = (n) => `${Number(n).toLocaleString("vi-VN")} ₫`;
+
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+const DAY_LABELS = {
+  mon: "Thứ Hai",
+  tue: "Thứ Ba",
+  wed: "Thứ Tư",
+  thu: "Thứ Năm",
+  fri: "Thứ Sáu",
+  sat: "Thứ Bảy",
+  sun: "Chủ Nhật",
+};
+
+const TYPE_LABELS = {
+  museum: "Bảo tàng",
+  landmark: "Địa danh",
+  religious_site: "Địa điểm tôn giáo",
+  park_nature: "Công viên / Thiên nhiên",
+  entertainment: "Giải trí",
+  art_culture: "Nghệ thuật / Văn hóa",
+  shopping_mall: "Trung tâm thương mại",
+  market: "Chợ",
+  street_food: "Ẩm thực đường phố",
+  restaurant: "Nhà hàng",
+  cafe: "Quán cà phê",
+  nightlife: "Giải trí về đêm",
+};
+
+const typeLabel = (type) => TYPE_LABELS[type] ?? type;
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
+
   for (const [k, v] of Object.entries(props)) {
     if (v === undefined || v === null || v === false) continue;
+
     if (k === "class") el.className = v;
     else if (k === "value") el.value = v;
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? "" : String(v));
   }
+
   for (const kid of kids.flat()) {
     if (kid === null || kid === undefined || kid === false) continue;
     el.append(typeof kid === "object" ? kid : document.createTextNode(String(kid)));
   }
+
   return el;
 }
+
 const field = (label, input) => h("label", {}, label, input);
 
 function say(message, ok = false) {
@@ -39,26 +75,32 @@ function say(message, ok = false) {
 
 async function api(method, path, body, extraHeaders = {}) {
   const headers = { ...extraHeaders };
+
   if (body !== undefined) headers["content-type"] = "application/json";
   if (state.token) headers.authorization = `Bearer ${state.token}`;
+
   const res = await fetch(path, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+
   const data = await res.json().catch(() => ({}));
+
   if (!res.ok) {
-    const err = new Error(data.detail || data.title || `Error ${res.status}`);
+    const err = new Error(data.detail || data.title || `Lỗi ${res.status}`);
     err.status = res.status;
     err.problem = data;
     throw err;
   }
+
   return data;
 }
 
-// Wraps an event handler: errors go to the status line instead of the console.
+// Xử lý lỗi và hiển thị thông báo trên giao diện.
 const act = (fn) => async (event) => {
   event?.preventDefault?.();
+
   try {
     await fn(event);
   } catch (e) {
@@ -67,16 +109,20 @@ const act = (fn) => async (event) => {
 };
 
 async function placeDetail(id) {
-  if (!details.has(id)) details.set(id, await api("GET", `/places/${encodeURIComponent(id)}`));
+  if (!details.has(id)) {
+    details.set(id, await api("GET", `/places/${encodeURIComponent(id)}`));
+  }
+
   return details.get(id);
 }
 
-// ---------- header ----------
+// ---------- Thanh điều hướng ----------
+
 const TABS = [
-  ["search", "Search"],
-  ["interests", "My interests"],
-  ["group", "Group"],
-  ["plan", "Plan"],
+  ["search", "Tìm kiếm"],
+  ["interests", "Sở thích"],
+  ["group", "Nhóm"],
+  ["plan", "Lập kế hoạch"],
 ];
 
 function go(tab) {
@@ -87,6 +133,7 @@ function go(tab) {
 
 function renderHeader() {
   const nav = $("#nav");
+
   nav.replaceChildren(
     ...TABS.map(([id, label]) =>
       h(
@@ -100,10 +147,12 @@ function renderHeader() {
       ),
     ),
   );
+
   const who = $("#who");
+
   if (state.userId) {
     who.replaceChildren(
-      `Signed in as ${state.userId} `,
+      `Đang đăng nhập: ${state.userId} `,
       h(
         "button",
         {
@@ -117,17 +166,25 @@ function renderHeader() {
             go("search");
           },
         },
-        "Sign out",
+        "Đăng xuất",
       ),
     );
   } else {
-    const user = h("input", { id: "login-user", autocomplete: "username", required: true });
+    const user = h("input", {
+      id: "login-user",
+      autocomplete: "username",
+      placeholder: "Tên đăng nhập",
+      required: true,
+    });
+
     const pass = h("input", {
       id: "login-pass",
       type: "password",
       autocomplete: "current-password",
+      placeholder: "Mật khẩu",
       required: true,
     });
+
     who.replaceChildren(
       h(
         "form",
@@ -138,54 +195,81 @@ function renderHeader() {
               username: user.value,
               password: pass.value,
             });
+
             state.token = r.token;
             state.userId = r.userId;
-            say("Signed in.", true);
+
+            say("Đăng nhập thành công.", true);
             render();
           }),
         },
-        field("Username", user),
-        field("Password", pass),
-        h("button", { class: "primary" }, "Sign in"),
+        field("Tên đăng nhập", user),
+        field("Mật khẩu", pass),
+        h("button", { class: "primary" }, "Đăng nhập"),
       ),
     );
   }
 }
 
 const needSignIn = (root) => {
-  root.append(h("p", { class: "card" }, "Sign in (top right) to use this section."));
+  root.append(
+    h("p", { class: "card" }, "Vui lòng đăng nhập ở góc trên bên phải để sử dụng mục này."),
+  );
 };
 
-// ---------- search ----------
+// ---------- Tìm kiếm địa điểm ----------
+
 async function viewSearch(root) {
-  const type = h("input", { id: "f-type", placeholder: "cafe, park..." });
-  const district = h("input", { id: "f-district", placeholder: "D1" });
+  const type = h(
+    "select",
+    { id: "f-type" },
+    h("option", { value: "" }, "Tất cả loại địa điểm"),
+    Object.entries(TYPE_LABELS).map(([value, label]) => h("option", { value }, label)),
+  );
+
+  const district = h("input", {
+    id: "f-district",
+    placeholder: "Ví dụ: Quận 1",
+  });
+
   const day = h(
     "select",
     { id: "f-day" },
-    h("option", { value: "" }, "any"),
-    DAYS.map((d) => h("option", { value: d }, d)),
+    h("option", { value: "" }, "Tất cả các ngày"),
+    DAYS.map((d) => h("option", { value: d }, DAY_LABELS[d])),
   );
-  const time = h("input", { id: "f-time", type: "time" });
+
+  const time = h("input", {
+    id: "f-time",
+    type: "time",
+  });
+
   const level = h(
     "select",
     { id: "f-level" },
-    h("option", { value: "" }, "any"),
-    [1, 2, 3, 4].map((n) => h("option", { value: n }, n)),
+    h("option", { value: "" }, "Tất cả mức giá"),
+    [1, 2, 3, 4].map((n) => h("option", { value: n }, `Mức ${n}`)),
   );
+
   const results = h("div", { id: "results" });
   const detail = h("div", { id: "detail" });
 
   const search = act(async () => {
     const q = new URLSearchParams();
+
     if (type.value.trim()) q.set("type", type.value.trim());
     if (district.value.trim()) q.set("district", district.value.trim());
     if (day.value) q.set("day", day.value);
     if (time.value) q.set("time", time.value);
     if (level.value) q.set("priceLevel", level.value);
+
     const { places } = await api("GET", `/places?${q}`);
+
     results.replaceChildren(
-      places.length === 0 ? h("p", { class: "muted" }, "No place matches.") : null,
+      ...(places.length === 0
+        ? [h("p", { class: "muted" }, "Không tìm thấy địa điểm phù hợp.")]
+        : []),
+
       ...places.map((p) =>
         h(
           "div",
@@ -194,9 +278,16 @@ async function viewSearch(root) {
           h(
             "span",
             { class: "muted" },
-            `${p.type} · ${p.district} · price level ${p.priceLevel} · ticket ${fmt(p.ticketPrice ?? 0)}${p.outdoor ? " · outdoor" : ""}`,
+            `${typeLabel(p.type)} · ${p.district} · Mức giá ${p.priceLevel} · Vé ${fmt(p.ticketPrice ?? 0)}${p.outdoor ? " · Ngoài trời" : ""}`,
           ),
-          h("button", { type: "button", onclick: act(async () => showDetail(p.id)) }, "Details"),
+          h(
+            "button",
+            {
+              type: "button",
+              onclick: act(async () => showDetail(p.id)),
+            },
+            "Chi tiết",
+          ),
         ),
       ),
     );
@@ -204,70 +295,103 @@ async function viewSearch(root) {
 
   async function showDetail(id) {
     const p = await placeDetail(id);
+
     const hours = DAYS.map((d) => [
-      d,
-      (p.hours?.[d] ?? []).map((x) => `${x.open}–${x.close}`).join(", ") || "closed",
+      DAY_LABELS[d],
+      (p.hours?.[d] ?? []).map((x) => `${x.open}–${x.close}`).join(", ") || "Đóng cửa",
     ]);
+
     detail.replaceChildren(
       h(
         "section",
-        { class: "card", "aria-label": `Details of ${p.name}` },
+        {
+          class: "card",
+          "aria-label": `Chi tiết về ${p.name}`,
+        },
         h("h2", {}, p.name),
-        h("p", { class: "muted" }, `${p.type} · ${p.district} · price level ${p.priceLevel}`),
+
+        h(
+          "p",
+          { class: "muted" },
+          `${typeLabel(p.type)} · ${p.district} · Mức giá ${p.priceLevel}`,
+        ),
+
         h("p", {}, p.description),
-        h("h3", {}, "Opening hours"),
+
+        h("h3", {}, "Giờ mở cửa"),
+
         h(
           "table",
           {},
           hours.map(([d, t]) => h("tr", {}, h("th", {}, d), h("td", {}, t))),
         ),
-        h("h3", {}, "Menu"),
+
+        h("h3", {}, "Thực đơn"),
+
         p.menu?.length
           ? h(
               "table",
               {},
               p.menu.map((m) => h("tr", {}, h("td", {}, m.name), h("td", {}, fmt(m.price)))),
             )
-          : h("p", { class: "muted" }, "No menu."),
+          : h("p", { class: "muted" }, "Chưa có thông tin thực đơn."),
+
         h(
           "p",
           { class: "muted" },
-          `Ticket: ${p.ticketPrice === null ? "unknown" : fmt(p.ticketPrice)}`,
+          `Giá vé: ${p.ticketPrice === null ? "Chưa có thông tin" : fmt(p.ticketPrice)}`,
         ),
       ),
     );
+
     detail.scrollIntoView?.();
   }
 
   root.append(
-    h("h2", {}, "Search places"),
+    h("h2", {}, "Tìm kiếm địa điểm"),
+
     h(
       "form",
-      { class: "card", onsubmit: search },
-      field("Type", type),
-      field("District", district),
-      field("Open on", day),
-      field("at", time),
-      field("Price level", level),
-      h("button", { class: "primary" }, "Search"),
+      {
+        class: "card",
+        onsubmit: search,
+      },
+      field("Loại địa điểm", type),
+      field("Quận", district),
+      field("Ngày mở cửa", day),
+      field("Giờ tham quan", time),
+      field("Mức giá", level),
+      h("button", { class: "primary" }, "Tìm kiếm"),
     ),
+
     results,
     detail,
   );
 }
 
-// ---------- interests ----------
+// ---------- Sở thích ----------
+
 async function viewInterests(root) {
   if (!state.userId) return needSignIn(root);
+
   const me = await api("GET", "/me");
-  const input = h("input", { id: "interests", value: me.interests.join(", "), size: 40 });
+
+  const input = h("input", {
+    id: "interests",
+    value: me.interests.join(", "),
+    size: 40,
+    placeholder: "Ví dụ: cà phê, bảo tàng, thiên nhiên",
+  });
+
   root.append(
-    h("h2", {}, "My interests"),
+    h("h2", {}, "Sở thích của tôi"),
+
     h(
       "p",
       { class: "muted" },
-      "The agent reads these (never your name or email). At most 10, comma separated.",
+      "Trợ lý AI sẽ sử dụng các sở thích này để đề xuất địa điểm. Hệ thống không sử dụng tên hoặc email của bạn. Tối đa 10 sở thích, phân tách bằng dấu phẩy.",
     ),
+
     h(
       "form",
       {
@@ -277,21 +401,32 @@ async function viewInterests(root) {
             .split(",")
             .map((s) => s.trim())
             .filter(Boolean);
-          const r = await api("PUT", "/me/interests", { interests: list });
+
+          const r = await api("PUT", "/me/interests", {
+            interests: list,
+          });
+
           input.value = r.interests.join(", ");
-          say("Interests saved.", true);
+          say("Đã lưu sở thích.", true);
         }),
       },
-      field("Interests", input),
-      h("button", { class: "primary" }, "Save"),
+
+      field("Sở thích", input),
+
+      h("button", { class: "primary" }, "Lưu"),
     ),
   );
 }
 
-// ---------- group ----------
+// ---------- Quản lý nhóm ----------
+
 async function loadGroups() {
   const { groups } = await api("GET", "/groups");
-  if (!groups.some((g) => g.id === state.groupId)) state.groupId = groups[0]?.id ?? null;
+
+  if (!groups.some((g) => g.id === state.groupId)) {
+    state.groupId = groups[0]?.id ?? null;
+  }
+
   return groups;
 }
 
@@ -300,7 +435,7 @@ function groupPicker(groups, onChange) {
     "select",
     {
       id: "group-select",
-      "aria-label": "Group",
+      "aria-label": "Chọn nhóm",
       onchange: (e) => {
         state.groupId = e.target.value;
         state.proposal = null;
@@ -308,66 +443,114 @@ function groupPicker(groups, onChange) {
         onChange();
       },
     },
-    groups.map((g) => h("option", { value: g.id, selected: g.id === state.groupId }, g.name)),
+
+    groups.map((g) =>
+      h(
+        "option",
+        {
+          value: g.id,
+          selected: g.id === state.groupId,
+        },
+        g.name,
+      ),
+    ),
   );
 }
 
 async function viewGroup(root) {
   if (!state.userId) return needSignIn(root);
+
   const groups = await loadGroups();
-  const name = h("input", { id: "g-name", required: true });
-  const total = h("input", { id: "g-total", type: "number", min: 0, step: 1000, required: true });
+
+  const name = h("input", {
+    id: "g-name",
+    placeholder: "Nhập tên nhóm",
+    required: true,
+  });
+
+  const total = h("input", {
+    id: "g-total",
+    type: "number",
+    min: 0,
+    step: 1000,
+    placeholder: "Nhập ngân sách nhóm",
+    required: true,
+  });
+
   const token = h("input", {
     id: "g-token",
+    placeholder: "Nhập mã mời",
     value: location.hash.startsWith("#join=") ? location.hash.slice(6) : "",
   });
 
   root.append(
-    h("h2", {}, "Group"),
+    h("h2", {}, "Quản lý nhóm"),
+
     h(
       "form",
       {
         class: "card row",
         onsubmit: act(async () => {
-          const g = await api("POST", "/groups", { name: name.value, total: Number(total.value) });
+          const g = await api("POST", "/groups", {
+            name: name.value,
+            total: Number(total.value),
+          });
+
           state.groupId = g.id;
-          say("Group created. Share the invite link with your members.", true);
+
+          say("Đã tạo nhóm. Hãy chia sẻ liên kết mời với các thành viên.", true);
+
           render();
         }),
       },
-      field("New group name", name),
-      field("Group total (₫)", total),
-      h("button", { class: "primary" }, "Create"),
+
+      field("Tên nhóm mới", name),
+      field("Ngân sách nhóm (₫)", total),
+
+      h("button", { class: "primary" }, "Tạo nhóm"),
     ),
+
     h(
       "form",
       {
         class: "card row",
         onsubmit: act(async () => {
-          const g = await api("POST", "/groups/join", { token: token.value.trim() });
+          const g = await api("POST", "/groups/join", {
+            token: token.value.trim(),
+          });
+
           state.groupId = g.id;
+
           history.replaceState(null, "", location.pathname);
-          say("You joined the group.", true);
+
+          say("Bạn đã tham gia nhóm.", true);
           render();
         }),
       },
-      field("Invite code", token),
-      h("button", {}, "Join"),
+
+      field("Mã mời", token),
+
+      h("button", {}, "Tham gia nhóm"),
     ),
   );
-  if (groups.length === 0)
-    return root.append(h("p", { class: "muted" }, "You are not in a group yet."));
+
+  if (groups.length === 0) {
+    return root.append(h("p", { class: "muted" }, "Bạn chưa tham gia nhóm nào."));
+  }
+
   root.append(groupPicker(groups, render));
 
   const g = await api("GET", `/groups/${state.groupId}`);
+
   const myCap = h("input", {
     id: "my-cap",
     type: "number",
     min: 0,
     step: 1000,
-    placeholder: "no cap",
+    placeholder: "Không giới hạn",
     value: g.members.find((m) => m.userId === state.userId)?.cap ?? "",
   });
+
   const newTotal = h("input", {
     id: "new-total",
     type: "number",
@@ -375,60 +558,83 @@ async function viewGroup(root) {
     step: 1000,
     value: g.total,
   });
+
   root.append(
     h(
       "section",
       { class: "card" },
+
       h("h3", {}, g.name),
-      h("p", {}, `Group total: ${fmt(g.total)}`),
+
+      h("p", {}, `Tổng ngân sách nhóm: ${fmt(g.total)}`),
+
       h(
         "table",
         {},
-        h("tr", {}, h("th", {}, "Member"), h("th", {}, "Spending cap")),
+
+        h("tr", {}, h("th", {}, "Thành viên"), h("th", {}, "Giới hạn chi tiêu")),
+
         g.members.map((m) =>
           h(
             "tr",
             {},
-            h("td", {}, m.userId + (m.userId === g.ownerId ? " (owner)" : "")),
-            h("td", {}, m.cap === null ? "no cap" : fmt(m.cap)),
+
+            h("td", {}, m.userId + (m.userId === g.ownerId ? " (trưởng nhóm)" : "")),
+
+            h("td", {}, m.cap === null ? "Không giới hạn" : fmt(m.cap)),
           ),
         ),
       ),
+
       h(
         "form",
         {
           class: "row",
           onsubmit: act(async () => {
             const cap = myCap.value === "" ? null : Number(myCap.value);
+
             await api("PUT", `/groups/${g.id}/members/${encodeURIComponent(state.userId)}/cap`, {
               cap,
             });
-            say("Your cap is saved. You can only change your own.", true);
+
+            say(
+              "Đã lưu giới hạn chi tiêu của bạn. Bạn chỉ có thể thay đổi giới hạn của chính mình.",
+              true,
+            );
+
             render();
           }),
         },
-        field("My cap (₫)", myCap),
-        h("button", {}, "Set my cap"),
+
+        field("Giới hạn chi tiêu của tôi (₫)", myCap),
+
+        h("button", {}, "Lưu giới hạn"),
       ),
+
       g.ownerId === state.userId
         ? h(
             "div",
             {},
+
             h(
               "form",
               {
                 class: "row",
                 onsubmit: act(async () => {
                   await api("PUT", `/groups/${g.id}/total`, { total: Number(newTotal.value) });
-                  say("Group total updated.", true);
+
+                  say("Đã cập nhật ngân sách nhóm.", true);
                   render();
                 }),
               },
-              field("Group total (₫)", newTotal),
-              h("button", {}, "Update total"),
+
+              field("Ngân sách nhóm (₫)", newTotal),
+
+              h("button", {}, "Cập nhật ngân sách"),
             ),
+
             field(
-              "Invite link",
+              "Liên kết mời",
               h("input", {
                 readonly: true,
                 size: 60,
@@ -441,15 +647,19 @@ async function viewGroup(root) {
   );
 }
 
-// ---------- plan ----------
+// ---------- Lập kế hoạch ----------
+
 const warningBox = (w) =>
   w
     ? h(
         "div",
         { class: "red", role: "alert" },
-        h("strong", {}, "Warning: "),
+
+        h("strong", {}, "Cảnh báo: "),
+
         w.message,
-        " This is only a draft, and nothing is shared until you press Save.",
+
+        " Đây chỉ là bản nháp; chưa có nội dung nào được chia sẻ cho đến khi bạn nhấn Lưu.",
       )
     : null;
 
@@ -458,7 +668,9 @@ const violationsBox = (list) =>
     ? h(
         "div",
         { class: "warn" },
-        h("strong", {}, "The validator would refuse this schedule:"),
+
+        h("strong", {}, "Lịch trình này không vượt qua bước kiểm tra vì các vấn đề sau:"),
+
         h(
           "ul",
           {},
@@ -468,27 +680,37 @@ const violationsBox = (list) =>
     : null;
 
 function spendingTable(sp) {
-  if (!sp)
+  if (!sp) {
     return h(
       "p",
       { class: "muted" },
-      "No price: a place or an item in the schedule does not exist.",
+      "Không có giá: địa điểm hoặc món ăn trong lịch trình không tồn tại.",
     );
+  }
+
   return h(
     "table",
     {},
-    h("tr", {}, h("th", {}, "Member"), h("th", {}, "Spends")),
+
+    h("tr", {}, h("th", {}, "Thành viên"), h("th", {}, "Chi tiêu")),
+
     Object.entries(sp.perMember).map(([m, v]) => h("tr", {}, h("td", {}, m), h("td", {}, fmt(v)))),
-    h("tr", {}, h("th", {}, "Group total"), h("th", {}, fmt(sp.total))),
+
+    h("tr", {}, h("th", {}, "Tổng chi tiêu nhóm"), h("th", {}, fmt(sp.total))),
   );
 }
 
 async function viewPlan(root) {
   if (!state.userId) return needSignIn(root);
+
   const groups = await loadGroups();
-  root.append(h("h2", {}, "Plan a day"));
-  if (groups.length === 0)
-    return root.append(h("p", { class: "muted" }, "Create or join a group first."));
+
+  root.append(h("h2", {}, "Lập kế hoạch trong ngày"));
+
+  if (groups.length === 0) {
+    return root.append(h("p", { class: "muted" }, "Vui lòng tạo hoặc tham gia một nhóm trước."));
+  }
+
   root.append(groupPicker(groups, render));
 
   const date = h("input", {
@@ -497,8 +719,15 @@ async function viewPlan(root) {
     required: true,
     value: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
   });
-  const prefs = h("input", { id: "p-prefs", placeholder: "coffee, outdoors", size: 30 });
-  const ask = h("button", { class: "primary" }, "Ask the agent");
+
+  const prefs = h("input", {
+    id: "p-prefs",
+    placeholder: "Ví dụ: cà phê, hoạt động ngoài trời",
+    size: 30,
+  });
+
+  const ask = h("button", { class: "primary" }, "Yêu cầu AI lập kế hoạch");
+
   root.append(
     h(
       "form",
@@ -506,59 +735,83 @@ async function viewPlan(root) {
         class: "card row",
         onsubmit: act(async () => {
           ask.disabled = true;
-          say("The agent is working (up to 90 seconds)…", true);
+
+          say("AI đang xử lý yêu cầu (có thể mất tối đa 90 giây)…", true);
+
           try {
             const preferences = prefs.value
               .split(",")
               .map((s) => s.trim())
               .filter(Boolean);
+
             const p = await api("POST", `/groups/${state.groupId}/proposals`, {
               date: date.value,
               preferences,
             });
-            state.proposal = { ...p, marks: {} };
+
+            state.proposal = {
+              ...p,
+              marks: {},
+            };
+
             state.draft = null;
+
             say("");
           } finally {
             ask.disabled = false;
           }
+
           render();
         }),
       },
-      field("Date", date),
-      field("Preferences", prefs),
+
+      field("Ngày", date),
+      field("Sở thích / Yêu cầu", prefs),
       ask,
     ),
   );
 
-  if (state.draft) await renderDraft(root);
-  else if (state.proposal) renderProposal(root);
+  if (state.draft) {
+    await renderDraft(root);
+  } else if (state.proposal) {
+    renderProposal(root);
+  }
+
   await renderSaved(root);
 }
 
 function renderProposal(root) {
   const p = state.proposal;
+
   const mark = (id, what) => {
     p.marks[id] = p.marks[id] === what ? undefined : what;
     render();
   };
+
   root.append(
     h(
       "section",
       { class: "card" },
-      h("h3", {}, "Step 1: choose the places"),
+
+      h("h3", {}, "Bước 1: Chọn địa điểm"),
+
       h(
         "p",
         { class: "muted" },
-        `The agent proposes ${p.places.length} places. Pin the ones you want, remove the ones you do not, then confirm. No schedule exists yet.`,
+        `AI đề xuất ${p.places.length} địa điểm. Hãy chọn các địa điểm bạn muốn giữ lại, loại bỏ những địa điểm không phù hợp, sau đó xác nhận. Lịch trình chưa được tạo ở bước này.`,
       ),
+
       warningBox(p.warning),
+
       p.places.map((pl) =>
         h(
           "div",
           { class: "row" },
+
           h("strong", {}, pl.name),
-          h("span", { class: "muted" }, `${pl.type} · ${pl.district}`),
+
+          h("span", { class: "muted" }, `${typeLabel(pl.type)} · ${pl.district}`),
+
           h(
             "button",
             {
@@ -567,8 +820,9 @@ function renderProposal(root) {
               "aria-pressed": p.marks[pl.id] === "pin",
               onclick: () => mark(pl.id, "pin"),
             },
-            "Pin",
+            "Giữ lại",
           ),
+
           h(
             "button",
             {
@@ -577,10 +831,11 @@ function renderProposal(root) {
               "aria-pressed": p.marks[pl.id] === "remove",
               onclick: () => mark(pl.id, "remove"),
             },
-            "Remove",
+            "Loại bỏ",
           ),
         ),
       ),
+
       h(
         "button",
         {
@@ -588,22 +843,30 @@ function renderProposal(root) {
           type: "button",
           onclick: act(async () => {
             const pinned = Object.keys(p.marks).filter((id) => p.marks[id] === "pin");
+
             const removed = Object.keys(p.marks).filter((id) => p.marks[id] === "remove");
-            say("The agent is building the schedule (up to 90 seconds)…", true);
+
+            say("AI đang xây dựng lịch trình (có thể mất tối đa 90 giây)…", true);
+
             const plan = await api("POST", `/proposals/${p.id}/confirm`, { pinned, removed });
+
             const g = await api("GET", `/groups/${state.groupId}`);
+
             state.draft = {
               plan,
               stops: structuredClone(plan.stops),
               members: g.memberIds,
               key: crypto.randomUUID(),
             };
+
             state.proposal = null;
+
             say("");
             render();
           }),
         },
-        "Confirm places",
+
+        "Xác nhận địa điểm",
       ),
     ),
   );
@@ -611,50 +874,67 @@ function renderProposal(root) {
 
 async function renderDraft(root) {
   const d = state.draft;
-  for (const s of d.stops) await placeDetail(s.placeId).catch(() => null);
+
+  for (const s of d.stops) {
+    await placeDetail(s.placeId).catch(() => null);
+  }
+
   const sync = async () => {
     d.plan = await api("PUT", `/plans/${d.plan.id}/stops`, { stops: d.stops });
+
     d.stops = structuredClone(d.plan.stops);
   };
+
   const stopCard = (s, i) => {
     const place = details.get(s.placeId);
     const menu = place?.menu ?? [];
+
     const start = h("input", {
       type: "time",
       value: s.start,
-      "aria-label": "Start",
+      "aria-label": "Giờ bắt đầu",
       onchange: (e) => {
         s.start = e.target.value;
       },
     });
+
     const end = h("input", {
       type: "time",
       value: s.end,
-      "aria-label": "End",
+      "aria-label": "Giờ kết thúc",
       onchange: (e) => {
         s.end = e.target.value;
       },
     });
+
     const itemSel = h(
       "select",
-      { "aria-label": "Item" },
+      { "aria-label": "Món / Dịch vụ" },
+
       menu.map((m) => h("option", { value: m.id }, `${m.name} (${fmt(m.price)})`)),
     );
+
     const memSel = h(
       "select",
-      { "aria-label": "For member" },
+      { "aria-label": "Dành cho thành viên" },
+
       d.members.map((m) => h("option", { value: m }, m)),
     );
+
     return h(
       "div",
       { class: "card" },
+
       h(
         "div",
         { class: "row" },
+
         h("strong", {}, place?.name ?? s.placeId),
+
         start,
-        "to",
+        "đến",
         end,
+
         h(
           "button",
           {
@@ -664,19 +944,24 @@ async function renderDraft(root) {
               render();
             },
           },
-          "Remove stop",
+          "Xóa điểm dừng",
         ),
       ),
+
       s.items.length
         ? h(
             "table",
             {},
+
             s.items.map((it, j) =>
               h(
                 "tr",
                 {},
+
                 h("td", {}, menu.find((m) => m.id === it.itemId)?.name ?? it.itemId),
+
                 h("td", {}, it.memberId),
+
                 h(
                   "td",
                   {},
@@ -685,12 +970,13 @@ async function renderDraft(root) {
                     min: 1,
                     max: 20,
                     value: it.qty,
-                    "aria-label": "Quantity",
+                    "aria-label": "Số lượng",
                     onchange: (e) => {
                       it.qty = Number(e.target.value);
                     },
                   }),
                 ),
+
                 h(
                   "td",
                   {},
@@ -703,64 +989,84 @@ async function renderDraft(root) {
                         render();
                       },
                     },
-                    "Remove",
+                    "Xóa",
                   ),
                 ),
               ),
             ),
           )
-        : h("p", { class: "muted" }, "No items."),
+        : h("p", { class: "muted" }, "Chưa có món / dịch vụ nào."),
+
       menu.length
         ? h(
             "div",
             { class: "row" },
+
             itemSel,
             memSel,
+
             h(
               "button",
               {
                 type: "button",
                 onclick: () => {
-                  s.items.push({ itemId: itemSel.value, memberId: memSel.value, qty: 1 });
+                  s.items.push({
+                    itemId: itemSel.value,
+                    memberId: memSel.value,
+                    qty: 1,
+                  });
+
                   render();
                 },
               },
-              "Add item",
+              "Thêm món / dịch vụ",
             ),
           )
         : null,
     );
   };
+
   root.append(
     h(
       "section",
       { class: "card" },
-      h("h3", {}, "Step 2: review, change, and save"),
+
+      h("h3", {}, "Bước 2: Kiểm tra, chỉnh sửa và lưu"),
+
       h(
         "p",
         { class: "muted" },
-        "This draft is private to you. The other members see nothing until you press Save.",
+        "Bản nháp này chỉ hiển thị với bạn. Các thành viên khác sẽ không nhìn thấy cho đến khi bạn nhấn Lưu.",
       ),
+
       warningBox(d.plan.warning),
+
       violationsBox(d.plan.violations),
+
       d.stops.map(stopCard),
-      h("h3", {}, "Spending per person"),
+
+      h("h3", {}, "Chi tiêu của từng thành viên"),
+
       spendingTable(d.plan.spending),
+
       h(
         "div",
         { class: "row" },
+
         h(
           "button",
           {
             type: "button",
             onclick: act(async () => {
               await sync();
-              say("Recalculated.", true);
+
+              say("Đã tính toán lại chi phí.", true);
               render();
             }),
           },
-          "Recalculate",
+          "Tính toán lại",
         ),
+
         h(
           "button",
           {
@@ -768,27 +1074,38 @@ async function renderDraft(root) {
             class: "primary",
             onclick: act(async () => {
               try {
-                await sync(); // what you see is exactly what gets checked
+                await sync();
+
+                // Nội dung hiển thị chính là nội dung được kiểm tra.
                 const r = await api(
                   "POST",
                   `/plans/${d.plan.id}/save`,
                   { confirmed: true },
                   { "Idempotency-Key": d.key },
                 );
-                say(`Saved and shared with ${r.sharedWith.length} members.`, true);
+
+                say(`Đã lưu và chia sẻ với ${r.sharedWith.length} thành viên.`, true);
+
                 state.draft = null;
               } catch (e) {
                 if (e.status === 422 && e.problem?.violations) {
-                  d.plan = { ...d.plan, violations: e.problem.violations };
+                  d.plan = {
+                    ...d.plan,
+                    violations: e.problem.violations,
+                  };
+
                   say(
-                    "Save refused: the validator found problems (listed above). Nothing was shared.",
+                    "Không thể lưu: hệ thống phát hiện các vấn đề như danh sách phía trên. Chưa có nội dung nào được chia sẻ.",
                   );
-                } else throw e;
+                } else {
+                  throw e;
+                }
               }
+
               render();
             }),
           },
-          "Save and share",
+          "Lưu và chia sẻ",
         ),
       ),
     ),
@@ -797,42 +1114,66 @@ async function renderDraft(root) {
 
 async function renderSaved(root) {
   const { plans } = await api("GET", `/groups/${state.groupId}/plans`);
-  root.append(h("h2", {}, "Saved plans of this group"));
-  if (plans.length === 0)
-    return root.append(h("p", { class: "muted" }, "Nothing has been saved and shared yet."));
+
+  root.append(h("h2", {}, "Các lịch trình đã lưu của nhóm"));
+
+  if (plans.length === 0) {
+    return root.append(
+      h("p", { class: "muted" }, "Nhóm chưa có lịch trình nào được lưu và chia sẻ."),
+    );
+  }
+
   for (const p of plans) {
-    for (const s of p.stops) await placeDetail(s.placeId).catch(() => null);
+    for (const s of p.stops) {
+      await placeDetail(s.placeId).catch(() => null);
+    }
+
     root.append(
       h(
         "section",
         { class: "card" },
-        h("h3", {}, `Plan for ${p.date} (by ${p.ownerId})`),
+
+        h("h3", {}, `Lịch trình ngày ${p.date} (tạo bởi ${p.ownerId})`),
+
         h(
           "ol",
           {},
+
           p.stops.map((s) =>
             h("li", {}, `${s.start}–${s.end} ${details.get(s.placeId)?.name ?? s.placeId}`),
           ),
         ),
+
         spendingTable(p.spending),
       ),
     );
   }
 }
 
-const views = { search: viewSearch, interests: viewInterests, group: viewGroup, plan: viewPlan };
+const views = {
+  search: viewSearch,
+  interests: viewInterests,
+  group: viewGroup,
+  plan: viewPlan,
+};
 
 async function render() {
   renderHeader();
+
   const main = $("#main");
   const root = h("div");
+
   try {
     await views[state.tab](root);
   } catch (e) {
     say(e.message);
   }
+
   main.replaceChildren(root);
 }
 
-if (location.hash.startsWith("#join=")) state.tab = "group";
+if (location.hash.startsWith("#join=")) {
+  state.tab = "group";
+}
+
 render();
