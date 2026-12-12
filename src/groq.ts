@@ -29,10 +29,42 @@ export class GroqModel implements Model {
   }
 
   async next(messages: Message[], signal: AbortSignal): Promise<ModelReply> {
-    const groqMessages = messages.map((m) => ({
-      role: m.role === "tool" ? "user" : m.role,
-      content: m.role === "tool" ? `TOOL RESULT: ${m.content}` : m.content,
-    }));
+    const systemPrompt = messages
+      .filter((m) => m.role === "system")
+      .map((m) => m.content)
+      .join("\n\n");
+
+    const groqMessages = messages
+      .filter((m) => m.role !== "system")
+      .map((m) => ({
+        role: m.role === "tool" ? "user" : m.role,
+        content: m.role === "tool" ? `TOOL RESULT: ${m.content}` : m.content,
+      }));
+
+    const instruction =
+      "\n\nIMPORTANT OUTPUT RULES:\n" +
+      "1. Return exactly ONE JSON object per response.\n" +
+      '2. A tool call must use this format: {"action":"tool","name":"<tool>","args":{...}}.\n' +
+      '3. A final answer must use this format: {"action":"final","output":{...}}.\n' +
+      "4. Never call multiple tools in one response.\n" +
+      "5. After requesting one tool, stop and wait for its result in the next message.\n" +
+      "6. Never output <tool_call> tags, multiple JSON objects, markdown, or explanations.";
+
+    const requestMessages = [
+      ...(systemPrompt ? [{ role: "system", content: systemPrompt + instruction }] : []),
+      ...groqMessages,
+    ];
+
+    const requestBody: Record<string, unknown> = {
+      model: this.name,
+      messages: requestMessages,
+      temperature: 0,
+    };
+
+    // GPT-OSS models do not use reasoning_format.
+    if (!this.name.startsWith("openai/gpt-oss-")) {
+      requestBody.reasoning_format = "hidden";
+    }
 
     for (let attempt = 0; ; attempt++) {
       const res = await this.fetchImpl(ENDPOINT, {
@@ -41,13 +73,7 @@ export class GroqModel implements Model {
           "content-type": "application/json",
           Authorization: `Bearer ${this.apiKey}`,
         },
-        body: JSON.stringify({
-          model: this.name,
-          messages: groqMessages,
-          temperature: 0,
-          response_format: { type: "json_object" },
-          reasoning_format: "hidden",
-        }),
+        body: JSON.stringify(requestBody),
         signal,
       });
 
@@ -79,8 +105,13 @@ export class GroqModel implements Model {
         };
       }
 
-      const errorBody =
-        res.status === 429 || res.status === 413 ? await res.text().catch(() => "") : "";
+      // Read the provider error body for accurate diagnosis.
+      const errorBody = await res.text().catch(() => "");
+
+      if (res.status === 400) {
+        console.error(`[Groq] HTTP 400 details: ${errorBody}`);
+      }
+
       const kind = classifyLimit(res.status, errorBody);
 
       if (res.status === 429 && (kind === "per-minute" || kind === "unknown")) {
@@ -176,6 +207,7 @@ function getRetryDelay(res: Response, body: string, attempt: number): number {
   if (messageMatch) {
     const value = Number(messageMatch[1]);
     const unit = messageMatch[2]!.toLowerCase();
+
     return Math.ceil(value * (unit.startsWith("m") ? 1 : 1000));
   }
 
@@ -214,13 +246,58 @@ function createAbortError(): Error {
 }
 
 /**
- * Parse the same JSON protocol used by GeminiModel.
+ * Extract the first complete JSON object from model output.
+ * This ignores extra tool calls or text after the first object.
+ */
+function extractFirstJsonObject(text: string): string {
+  const start = text.indexOf("{");
+
+  if (start === -1) {
+    throw new Error("Groq returned no JSON object.");
+  }
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < text.length; i++) {
+    const char = text[i]!;
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === '"') {
+      inString = true;
+    } else if (char === "{") {
+      depth++;
+    } else if (char === "}") {
+      depth--;
+
+      if (depth === 0) {
+        return text.slice(start, i + 1);
+      }
+    }
+  }
+
+  throw new Error("Groq returned an incomplete JSON object.");
+}
+
+/**
+ * Parse the same JSON protocol used by Gemini.
  */
 function parseStep(text: string): ModelReply["step"] {
   let parsed: unknown;
 
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(extractFirstJsonObject(text));
   } catch {
     throw new Error("Groq returned an invalid JSON response.");
   }
