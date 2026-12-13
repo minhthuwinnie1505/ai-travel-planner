@@ -1,0 +1,13 @@
+{
+  "requests": 12,
+  "ok": 9,
+  "withWarning": 0,
+  "failed": 3,
+  "model": "gemini-3.5-flash-lite",
+  "datasetVersion": "atp-2026-11-24-c74c2d85",
+  "usage": {
+    "inputTokens": 187881,
+    "outputTokens": 4407
+  },
+  "seconds": 71.348
+}

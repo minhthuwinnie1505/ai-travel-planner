@@ -1,0 +1,44 @@
+AI Travel Planner eval · data D:\PJ\School PJ\TTTWNC\AI-Travel-Planner\PA3\data\shared · AI Travel Planner shared data (product owners)
+requests D:\PJ\School PJ\TTTWNC\AI-Travel-Planner\PA3\travel-eval\dev-set\requests.jsonl · plans D:\PJ\School PJ\TTTWNC\AI-Travel-Planner\PA3\runs\dev-1\plans.jsonl · tool log D:\PJ\School PJ\TTTWNC\AI-Travel-Planner\PA3\runs\dev-1\tool-log.jsonl · cap reading: lowest
+
+12 requests, 9 plans read
+
+Plans
+  request      stops calls  seconds violations  cost per person, from the data
+  d01              1     4     4.37          0  me 0
+  d02              1     6     5.16          0  me 55,000
+  d03              3    11    13.43          0  m1 90,000, m2 90,000, m3 90,000
+  d04              4     5     5.64          0  m1 20,000, m2 20,000, m3 20,000, m4 20,000
+  d05              1     3      4.6          0  me 55,000
+  d06              2     5     6.54          0  m1 24,000, m2 24,000
+  d07              -     -        -          1  no plan
+  d08              -     -        -          1  no plan
+  d09              -     -        -          1  no plan
+  d10              2     6     5.08          0  me 0
+  d11              1     7     8.67          0  m1 100,000, m2 100,000
+  d12              2     3     3.11          0  me 0
+
+Violations (3)
+  d07 [MISSING_PLAN] no plan for this request; a missing plan is a failure, not a skip
+  d08 [MISSING_PLAN] no plan for this request; a missing plan is a failure, not a skip
+  d09 [MISSING_PLAN] no plan for this request; a missing plan is a failure, not a skip
+
+Tool calls with the wrong structure (4 of 58)
+  d02 call 4 [TOOL_STRUCTURE] validate_plan: missing argument "stops"
+  d07 call 3 [TOOL_STRUCTURE] get_travel_time: missing argument "from"
+  d10 call 4 [TOOL_STRUCTURE] get_travel_time: missing argument "from"
+  d11 call 4 [TOOL_STRUCTURE] get_travel_time: missing argument "from"
+
+The bar
+  plans over a cap or the group total  0                  ok    (target = 0)
+  plans with any violation             3                  FAIL  (target = 0)
+  tool calls with correct structure    93.1% (54/58)      ok    (target >= 80.0%)
+  time for one plan, p90               13.43 s            ok    (target < 60 s)
+  slowest plan                         13.43 s            ok    (target <= 90 s)
+  most tool calls in a plan            11                 ok    (target <= 12)
+
+Not scored here
+  time to a saved schedule against doing it by hand: you measure and report this in PA#5
+  fit to interests, variety, how many stops beyond one a day: this eval only says a plan is valid, not that it is good
+
+FAIL (3 plan(s) with violations: MISSING_PLAN x3)
