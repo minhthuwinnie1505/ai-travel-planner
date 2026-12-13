@@ -102,6 +102,47 @@ const WARNINGS: Record<Warning["limit"], string> = {
 
 const clip = (s: string, n = 8000) => (s.length > n ? `${s.slice(0, n)}…[cut]` : s);
 
+/**
+ * Builds a compact model context without changing the full run history.
+ * Tool results retain their tool names and arguments.
+ */
+export function projectMessagesForModel(messages: Message[]): Message[] {
+  const projected: Message[] = [];
+
+  for (let i = 0; i < messages.length; i++) {
+    const current = messages[i];
+    const next = messages[i + 1];
+
+    if (!current) continue;
+
+    if (current.role === "assistant" && next?.role === "tool") {
+      try {
+        const action = JSON.parse(current.content) as {
+          action?: unknown;
+          name?: unknown;
+          args?: unknown;
+        };
+
+        if (action.action === "tool" && typeof action.name === "string") {
+          projected.push({
+            role: "tool",
+            content: `TOOL CALL: ${action.name}\nARGUMENTS: ${JSON.stringify(action.args ?? {})}\nTOOL RESULT:\n${next.content}`,
+          });
+
+          i++;
+          continue;
+        }
+      } catch {
+        // Preserve the original messages if the action is not valid JSON.
+      }
+    }
+
+    projected.push(current);
+  }
+
+  return projected;
+}
+
 function feedback(violations: Violation[]): string {
   return (
     "Your answer was refused by the validator. Fix every problem and answer again in the same format:\n" +
@@ -120,6 +161,8 @@ export async function runAgent<T>(opts: {
   task: AgentTask<T>;
   limits?: Limits;
   clock?: Clock;
+  /** Optional diagnostic callback. Receives the exact projected messages before each model call. */
+  onModelRequest?: (messages: Message[], call: number) => void;
 }): Promise<AgentResult<T>> {
   const { model, tools, task } = opts;
   const limits = opts.limits ?? DEFAULT_LIMITS;
@@ -157,7 +200,10 @@ export async function runAgent<T>(opts: {
     modelCalls++;
 
     try {
-      reply = await model.next(messages, controller.signal);
+      const modelMessages = projectMessagesForModel(messages);
+      opts.onModelRequest?.(modelMessages, modelCalls);
+
+      reply = await model.next(modelMessages, controller.signal);
     } catch {
       warning =
         controller.signal.aborted || elapsedMs() >= limits.maxSeconds * 1000

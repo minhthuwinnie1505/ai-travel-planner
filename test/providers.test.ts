@@ -128,6 +128,87 @@ describe("GeminiModel", () => {
 });
 
 describe("GroqModel", () => {
+  it("does not duplicate the tool result prefix for projected messages", async () => {
+    const projectedToolMessage = {
+      role: "tool" as const,
+      content:
+        'TOOL CALL: search_places\nARGUMENTS: {"type":"museum"}\nTOOL RESULT:\n{"places":[]}',
+    };
+
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: {
+              content: '{"action":"final","output":{}}',
+            },
+          },
+        ],
+      },
+    }));
+
+    await new GroqModel({ apiKey: SECRET, fetchImpl: f.impl }).next(
+      [messages[0]!, projectedToolMessage],
+      new AbortController().signal,
+    );
+
+    const sent = JSON.parse(String(f.calls[0]!.init.body));
+    const toolContent = sent.messages[1].content;
+
+    expect(toolContent).toBe(projectedToolMessage.content);
+    expect(toolContent).not.toContain("TOOL RESULT: TOOL CALL:");
+  });
+
+  it("preserves all conversation messages and complete tool results", async () => {
+    const largeResult = JSON.stringify({
+      places: Array.from({ length: 10 }, (_, i) => ({
+        id: `p${i}`,
+        name: `Place ${i}`,
+        type: "museum",
+        district: "District 1",
+        priceLevel: 2,
+        setting: "indoor",
+        items: [{ id: `ticket-${i}`, name: "Ticket", price: 50000 }],
+      })),
+    });
+
+    const history = [
+      ...messages,
+      {
+        role: "assistant" as const,
+        content: '{"action":"tool","name":"search_places","args":{"type":"museum"}}',
+      },
+      { role: "tool" as const, content: largeResult },
+    ];
+
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: {
+              content: '{"action":"final","output":{}}',
+            },
+          },
+        ],
+      },
+    }));
+
+    await new GroqModel({ apiKey: SECRET, fetchImpl: f.impl }).next(
+      history,
+      new AbortController().signal,
+    );
+
+    const sent = JSON.parse(String(f.calls[0]!.init.body));
+
+    expect(sent.messages).toHaveLength(history.length);
+    expect(sent.messages[0].content).toContain("exactly ONE JSON object");
+    expect(sent.messages[1].content).toBe("USER");
+    expect(sent.messages.some((m: { content: string }) => m.content.includes('"ticket-9"'))).toBe(
+      true,
+    );
+    expect(sent.messages.some((m: { content: string }) => m.content.includes('"p9"'))).toBe(true);
+  });
+
   it("sends the key in a header, never in the URL, and requests one JSON object", async () => {
     const f = fakeFetch(() => ({
       body: {

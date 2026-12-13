@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LIMITS, runAgent, type AgentTask } from "../src/agent.js";
+import {
+  DEFAULT_LIMITS,
+  projectMessagesForModel,
+  runAgent,
+  type AgentTask,
+  type Message,
+} from "../src/agent.js";
 import { createTools } from "../src/tools.js";
 import { FakeModel, final, tool } from "./fakeModel.js";
 import { mkToolCtx } from "./helpers.js";
@@ -18,15 +24,78 @@ const task: AgentTask<Draft> = {
     return typeof n === "number" ? { ok: true, value: { n } } : { ok: false, error: "no n" };
   },
   check: (d) =>
-    Array.from({ length: d.n }, (_, i) => ({ code: "x", message: `problem number ${i + 1}` })),
+    Array.from({ length: d.n }, (_, i) => ({
+      code: "x",
+      message: `problem number ${i + 1}`,
+    })),
 };
+
+describe("projectMessagesForModel", () => {
+  it("preserves tool names, arguments and complete results", () => {
+    const messages: Message[] = [
+      { role: "system", content: "System" },
+      { role: "user", content: "Find museums" },
+      {
+        role: "assistant",
+        content: JSON.stringify({
+          action: "tool",
+          name: "search_places",
+          args: { type: "museum", date: "2026-12-14" },
+        }),
+      },
+      {
+        role: "tool",
+        content: '{"places":[{"id":"p001"},{"id":"p002"}]}',
+      },
+    ];
+
+    const projected = projectMessagesForModel(messages);
+
+    expect(projected).toHaveLength(3);
+    expect(projected[2]).toEqual({
+      role: "tool",
+      content:
+        "TOOL CALL: search_places\n" +
+        'ARGUMENTS: {"type":"museum","date":"2026-12-14"}\n' +
+        "TOOL RESULT:\n" +
+        '{"places":[{"id":"p001"},{"id":"p002"}]}',
+    });
+
+    // Original conversation history must remain unchanged.
+    expect(messages).toHaveLength(4);
+    expect(messages[2]?.role).toBe("assistant");
+    expect(messages[3]?.role).toBe("tool");
+  });
+
+  it("preserves consecutive user messages", () => {
+    const messages: Message[] = [
+      { role: "user", content: "First request" },
+      { role: "user", content: "Additional instruction" },
+    ];
+
+    expect(projectMessagesForModel(messages)).toEqual(messages);
+  });
+
+  it("preserves unmatched or invalid assistant messages", () => {
+    const messages: Message[] = [
+      { role: "assistant", content: "Not JSON" },
+      { role: "tool", content: "Tool result" },
+    ];
+
+    expect(projectMessagesForModel(messages)).toEqual(messages);
+  });
+});
 
 const run = (model: FakeModel, over: Partial<Parameters<typeof runAgent<Draft>>[0]> = {}) =>
   runAgent<Draft>({ model, tools: createTools(mkToolCtx()), task, ...over });
 
 describe("the limits are 2, 12 and 90", () => {
   it("by default", () => {
-    expect(DEFAULT_LIMITS).toEqual({ maxRepairRounds: 2, maxToolCalls: 12, maxSeconds: 90 });
+    expect(DEFAULT_LIMITS).toEqual({
+      maxRepairRounds: 2,
+      maxToolCalls: 12,
+      maxSeconds: 90,
+    });
   });
 });
 
