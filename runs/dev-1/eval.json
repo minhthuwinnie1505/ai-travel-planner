@@ -1,0 +1,90 @@
+{
+  "dataset": {
+    "name": "AI Travel Planner shared data (product owners)",
+    "fictional": false
+  },
+  "capReading": "lowest",
+  "requests": 12,
+  "plansRead": 9,
+  "metrics": {
+    "overBudgetPlans": 0,
+    "plansWithViolations": 3,
+    "toolStructure": {
+      "correct": 54,
+      "total": 58,
+      "rate": 0.9310344827586207
+    },
+    "p90Seconds": 13.43,
+    "slowestSeconds": 13.43,
+    "mostToolCalls": 11
+  },
+  "bar": {
+    "maxOverBudgetPlans": 0,
+    "maxPlansWithViolations": 0,
+    "minToolStructure": 0.8,
+    "p90SecondsBelow": 60,
+    "maxToolCalls": 12,
+    "maxSeconds": 90
+  },
+  "rules": {
+    "rainAbovePercent": 60,
+    "forecastDays": 7,
+    "stopMayEndAtClosing": true,
+    "minStopsPerDay": 1,
+    "requireItemPerMember": true
+  },
+  "violations": [
+    {
+      "request": "d07",
+      "stop": null,
+      "member": null,
+      "date": null,
+      "rule": "MISSING_PLAN",
+      "message": "no plan for this request; a missing plan is a failure, not a skip"
+    },
+    {
+      "request": "d08",
+      "stop": null,
+      "member": null,
+      "date": null,
+      "rule": "MISSING_PLAN",
+      "message": "no plan for this request; a missing plan is a failure, not a skip"
+    },
+    {
+      "request": "d09",
+      "stop": null,
+      "member": null,
+      "date": null,
+      "rule": "MISSING_PLAN",
+      "message": "no plan for this request; a missing plan is a failure, not a skip"
+    }
+  ],
+  "toolProblems": [
+    {
+      "request": "d02",
+      "call": 4,
+      "rule": "TOOL_STRUCTURE",
+      "message": "validate_plan: missing argument \"stops\""
+    },
+    {
+      "request": "d07",
+      "call": 3,
+      "rule": "TOOL_STRUCTURE",
+      "message": "get_travel_time: missing argument \"from\""
+    },
+    {
+      "request": "d10",
+      "call": 4,
+      "rule": "TOOL_STRUCTURE",
+      "message": "get_travel_time: missing argument \"from\""
+    },
+    {
+      "request": "d11",
+      "call": 4,
+      "rule": "TOOL_STRUCTURE",
+      "message": "get_travel_time: missing argument \"from\""
+    }
+  ],
+  "pass": false,
+  "reasons": ["3 plan(s) with violations: MISSING_PLAN x3"]
+}

@@ -66,9 +66,8 @@ Replace `your_groq_api_key` with your own API key.
 ## Secrets and model cost
 
 - Secrets live only in `.env` (gitignored). `.env.example` lists every variable without values.
-- The application supports configurable model providers through `MODEL_PROVIDER`, `MODEL_NAME`, and `MODEL_API_KEY`.
-- The current development configuration uses **Groq** with `qwen/qwen3.8-27b`.
-- Gemini provider support is also retained in the codebase.
+- The application supports configurable model providers through `MODEL_PROVIDER`, `MODEL_NAME`, and `MODEL_API_KEY` (`gemini` and `groq`).
+- The committed batch run (`runs/dev-1`) uses **Gemini** (`MODEL_PROVIDER=gemini`, `MODEL_NAME=gemini-3.5-flash-lite`) via Google AI Studio (free tier, 15 RPM limit; 0 USD billed). Groq (`qwen/qwen3.8-27b`) is also supported in `src/groq.ts`.
 - Configure your own provider API key before running the application. Provider rate limits and usage quotas may apply.
 - Never commit API keys or other secrets.
 - PA#2 makes no model calls; the per-plan cost is measured in PA#3 and written here then.
@@ -118,10 +117,16 @@ development (`sample-placeholder-NOT-the-shared-set`).
 
 ## Cost of one plan
 
-Model: **TO FILL** (the value of `MODEL_NAME` in the committed run).
-Formula: `(input tokens x input price + output tokens x output price) / 1,000,000` per plan, with the
-token counts from `summary.json` of the run and the prices from the provider's price page on the
-day of the run. Arithmetic: **TO FILL after the real run**.
+Model: **`gemini-3.5-flash-lite`** (`MODEL_PROVIDER=gemini` in `runs/dev-1/summary.json`).
+
+From `runs/dev-1/summary.json` (12 dev-set requests: 9 ok with 0 violations, 3 failed with `invalid_output`):
+
+- Total usage: `187,881` input tokens, `4,407` output tokens (average `15,657` input tokens and `367` output tokens per request).
+- Formula: `(input tokens x input price + output tokens x output price) / 1,000,000`.
+- At Google AI Studio standard rates for `gemini-3.5-flash-lite` (\$0.30 / 1M input tokens, \$2.50 / 1M output tokens; actual free-tier run billed \$0):
+  - Total 12-request run: `(187,881 x 0.30 + 4,407 x 2.50) / 1,000,000 = $0.0674`
+  - Average per request (12 requests): `$0.0674 / 12 = $0.0056` (~0.56 cents)
+  - Average per valid plan (9 ok plans): `$0.0674 / 9 = $0.0075` (~0.75 cents)
 
 ## Credits
 

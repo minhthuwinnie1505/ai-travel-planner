@@ -1,0 +1,12 @@
+{"requestId":"d01","warning":null,"violations":[],"repairRounds":1,"modelCalls":6,"usage":{"inputTokens":7616,"outputTokens":259}}
+{"requestId":"d02","warning":null,"violations":[],"repairRounds":0,"modelCalls":7,"usage":{"inputTokens":9950,"outputTokens":410}}
+{"requestId":"d03","warning":null,"violations":[],"repairRounds":1,"modelCalls":13,"usage":{"inputTokens":55113,"outputTokens":818}}
+{"requestId":"d04","warning":null,"violations":[],"repairRounds":0,"modelCalls":6,"usage":{"inputTokens":12600,"outputTokens":438}}
+{"requestId":"d05","warning":null,"violations":[],"repairRounds":1,"modelCalls":5,"usage":{"inputTokens":6632,"outputTokens":245}}
+{"requestId":"d06","warning":null,"violations":[],"repairRounds":1,"modelCalls":7,"usage":{"inputTokens":17968,"outputTokens":445}}
+{"requestId":"d07","warning":{"level":"red","limit":"invalid_output","message":"The agent never gave an answer in the right shape. Try again or build it by hand."},"violations":[],"repairRounds":2,"modelCalls":9,"usage":{"inputTokens":18064,"outputTokens":299}}
+{"requestId":"d08","warning":{"level":"red","limit":"invalid_output","message":"The agent never gave an answer in the right shape. Try again or build it by hand."},"violations":[],"repairRounds":2,"modelCalls":4,"usage":{"inputTokens":8182,"outputTokens":124}}
+{"requestId":"d09","warning":{"level":"red","limit":"invalid_output","message":"The agent never gave an answer in the right shape. Try again or build it by hand."},"violations":[],"repairRounds":2,"modelCalls":4,"usage":{"inputTokens":7706,"outputTokens":110}}
+{"requestId":"d10","warning":null,"violations":[],"repairRounds":0,"modelCalls":7,"usage":{"inputTokens":10010,"outputTokens":412}}
+{"requestId":"d11","warning":null,"violations":[],"repairRounds":2,"modelCalls":10,"usage":{"inputTokens":28566,"outputTokens":520}}
+{"requestId":"d12","warning":null,"violations":[],"repairRounds":0,"modelCalls":4,"usage":{"inputTokens":5474,"outputTokens":327}}

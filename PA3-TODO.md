@@ -15,8 +15,8 @@ Hạn nộp: **22:00 Chủ nhật 13/12/2026** (đề bài mới; rubric cũ ghi
 ## Sau khi có bộ dev (thứ Hai 7/12)
 
 4. ~~Tải bộ dev và chỉnh code theo định dạng thật.~~ Xong: `travel-eval/` nằm trong repo nguyên bản, `data/shared` là dữ liệu owner ở commit `50d277c`, code đọc đúng định dạng request, plan và tool-log.
-5. Chạy với model thật rồi chạy `eval.mjs` (lệnh đầy đủ trong README, mục "Batch run"). Thử 1 request trước. Nếu Groq hết quota, đổi sang `MODEL_PROVIDER=gemini`. Commit thư mục kết quả (`runs/dev-1`: `plans.jsonl`, `tool-log.jsonl`, `summary.json`, `eval-report.txt`). Không sửa `eval.mjs` hay dữ liệu.
-6. Điền README: tên model, phiên bản dataset, chi phí mỗi kế hoạch (có phép tính).
+5. ~~Chạy với model thật rồi chạy `eval.mjs`~~ Xong một phần: đã chạy với `gemini-3.5-flash-lite` ra `runs/dev-1/` (`9/12` ok, `0` violations trên 9 plan, `3` `MISSING_PLAN` ở `d07`–`d09`); cần commit `runs/dev-1/` (`plans.jsonl`, `tool-log.jsonl`, `summary.json`, `eval.json`, `eval-report.txt`). Không sửa `eval.mjs` hay dữ liệu.
+6. ~~Điền README: tên model, phiên bản dataset, chi phí mỗi kế hoạch (có phép tính).~~ Đã cập nhật trong `README.md`.
 7. Điền điểm tự đánh giá trong `SELF_ASSESSMENT_REPORT.md`, ghi thật cả phần chưa làm được.
 
 ## Nộp
