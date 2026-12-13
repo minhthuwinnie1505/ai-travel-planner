@@ -34,12 +34,27 @@ export class GroqModel implements Model {
       .map((m) => m.content)
       .join("\n\n");
 
-    const groqMessages = messages
-      .filter((m) => m.role !== "system")
-      .map((m) => ({
-        role: m.role === "tool" ? "user" : m.role,
-        content: m.role === "tool" ? `TOOL RESULT: ${m.content}` : m.content,
-      }));
+    // Convert tool messages to user messages without merging message boundaries.
+    const normalizedMessages: {
+      role: "user" | "assistant";
+      content: string;
+    }[] = [];
+
+    for (const message of messages) {
+      if (message.role === "system") {
+        continue;
+      }
+
+      normalizedMessages.push({
+        role: message.role === "tool" ? "user" : message.role,
+        content:
+          message.role === "tool"
+            ? message.content.startsWith("TOOL CALL:")
+              ? message.content
+              : `TOOL RESULT: ${message.content}`
+            : message.content,
+      });
+    }
 
     const instruction =
       "\n\nIMPORTANT OUTPUT RULES:\n" +
@@ -52,7 +67,7 @@ export class GroqModel implements Model {
 
     const requestMessages = [
       ...(systemPrompt ? [{ role: "system", content: systemPrompt + instruction }] : []),
-      ...groqMessages,
+      ...normalizedMessages,
     ];
 
     const requestBody: Record<string, unknown> = {
@@ -62,7 +77,8 @@ export class GroqModel implements Model {
     };
 
     // GPT-OSS models do not use reasoning_format.
-    if (!this.name.startsWith("openai/gpt-oss-")) {
+    // Qwen uses its default reasoning configuration.
+    if (this.name !== "qwen/qwen3.8-27b" && !this.name.startsWith("openai/gpt-oss-")) {
       requestBody.reasoning_format = "hidden";
     }
 
@@ -80,6 +96,7 @@ export class GroqModel implements Model {
       if (res.ok) {
         const data = (await res.json()) as {
           choices?: {
+            finish_reason?: string | null;
             message?: {
               content?: string | null;
             };
@@ -90,9 +107,24 @@ export class GroqModel implements Model {
           };
         };
 
-        const text = data.choices?.[0]?.message?.content;
+        const choice = data.choices?.[0];
+        const text = choice?.message?.content;
 
         if (!text) {
+          const message = choice?.message as Record<string, unknown> | undefined;
+
+          console.error("[Groq] Empty response:", {
+            finishReason: choice?.finish_reason,
+            usage: data.usage,
+            messageKeys: message ? Object.keys(message) : [],
+            contentType: typeof message?.content,
+            contentLength: typeof message?.content === "string" ? message.content.length : null,
+            hasReasoning: message ? "reasoning" in message : false,
+            hasReasoningContent: message ? "reasoning_content" in message : false,
+            hasRefusal: message ? "refusal" in message : false,
+            toolCallsCount: Array.isArray(message?.tool_calls) ? message.tool_calls.length : 0,
+          });
+
           throw new Error("Groq returned an empty response.");
         }
 
@@ -140,7 +172,7 @@ export class GroqModel implements Model {
  * Only the result (a fixed word) leaves this function, never the body itself.
  */
 function classifyLimit(status: number, body: string): LimitKind {
-  if (/per day|\(TPD\)|\(RPD\)/i.test(body)) {
+  if (/per day|\(TPD\)|\(RPD\)|daily limit/i.test(body)) {
     return "daily";
   }
 
@@ -148,7 +180,12 @@ function classifyLimit(status: number, body: string): LimitKind {
     return "request too large";
   }
 
-  if (status === 429 && /per minute|\(TPM\)|\(RPM\)/i.test(body)) {
+  if (
+    status === 429 &&
+    /per minute|\(TPM\)|\(RPM\)|input.*token|output.*token|tokens per minute|requests per minute/i.test(
+      body,
+    )
+  ) {
     return "per-minute";
   }
 
@@ -176,6 +213,7 @@ function describeFailure(status: number, kind: LimitKind, delayMs?: number): str
 }
 
 function getRetryDelay(res: Response, body: string, attempt: number): number {
+  // Prefer the provider's explicit retry instruction.
   const retryAfter = res.headers.get("retry-after");
 
   if (retryAfter) {
@@ -192,16 +230,24 @@ function getRetryDelay(res: Response, body: string, attempt: number): number {
     }
   }
 
-  const reset = res.headers.get("x-ratelimit-reset-requests");
+  // Only use token reset when the error identifies a token limit.
+  if (/tokens per minute|\(TPM\)|input.*token|output.*token/i.test(body)) {
+    const resetTokens = res.headers.get("x-ratelimit-reset-tokens");
 
-  if (reset) {
-    const match = reset.match(/^([\d.]+)\s*(ms|s)$/i);
+    if (resetTokens) {
+      const match = resetTokens.match(/^([\d.]+)\s*(ms|s)$/i);
 
-    if (match) {
-      return Math.ceil(Number(match[1]) * (match[2]!.toLowerCase() === "s" ? 1000 : 1));
+      if (match) {
+        const value = Number(match[1]);
+
+        if (Number.isFinite(value) && value >= 0) {
+          return Math.ceil(value * (match[2]!.toLowerCase() === "s" ? 1000 : 1));
+        }
+      }
     }
   }
 
+  // Fall back to a delay explicitly stated in the provider message.
   const messageMatch = body.match(/try again in\s+([\d.]+)\s*(ms|milliseconds?|s|seconds?)/i);
 
   if (messageMatch) {

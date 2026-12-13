@@ -114,12 +114,14 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
   const dataset = loadDataset(opts.dataDir);
   const forecast: Forecast | null = safe(() => loadWeather(opts.dataDir));
   const holidays: Holiday[] = safe(() => loadHolidays(opts.dataDir)) ?? [];
-  const requests = lines.map((l, i) => parseTripRequest(l, i + 1)); // fail before any model is called
+  const requests = lines.map((l, i) => parseTripRequest(l, i + 1));
 
   mkdirSync(opts.outDir, { recursive: true });
   const plansOut: string[] = [];
   const logOut: string[] = [];
   const detailsOut: string[] = [];
+  const toolResultsOut: string[] = [];
+  const modelRequestsOut: string[] = [];
   const usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let modelName = "none";
   let ok = 0;
@@ -131,10 +133,36 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
     const model = opts.modelFactory();
     modelName = model.name;
     const ctx = { req, places: dataset.places, forecast, holidays };
-    const res = await runAgent({ model, tools: createTripTools(ctx), task: tripTask(ctx) });
+
+    const res = await runAgent({
+      model,
+      tools: createTripTools(ctx),
+      task: tripTask(ctx),
+      onModelRequest: (messages, call) => {
+        modelRequestsOut.push(
+          JSON.stringify({
+            requestId: req.id,
+            call,
+            messages,
+          }),
+        );
+      },
+    });
 
     for (const c of res.toolCalls) {
       logOut.push(JSON.stringify({ requestId: req.id, seq: c.seq, tool: c.name, args: c.args }));
+
+      toolResultsOut.push(
+        JSON.stringify({
+          requestId: req.id,
+          seq: c.seq,
+          tool: c.name,
+          ok: c.ok,
+          result: c.result,
+          error: c.error,
+          ms: c.ms,
+        }),
+      );
     }
     usage.inputTokens += res.usage.inputTokens;
     usage.outputTokens += res.usage.outputTokens;
@@ -142,7 +170,6 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
     if (res.draft === null) {
       failed++;
     } else {
-      // toolCalls and seconds come from the run itself, never from the model or by hand.
       plansOut.push(
         JSON.stringify({
           requestId: req.id,
@@ -166,6 +193,7 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
         violations: res.violations,
         repairRounds: res.repairRounds,
         modelCalls: res.modelCalls,
+        modelCallUsage: res.modelCallUsage,
         usage: res.usage,
       }),
     );
@@ -174,6 +202,8 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
   const text = (rows: string[]) => (rows.length > 0 ? `${rows.join("\n")}\n` : "");
   writeFileSync(join(opts.outDir, "plans.jsonl"), text(plansOut));
   writeFileSync(join(opts.outDir, "tool-log.jsonl"), text(logOut));
+  writeFileSync(join(opts.outDir, "tool-results.jsonl"), text(toolResultsOut));
+  writeFileSync(join(opts.outDir, "model-requests.jsonl"), text(modelRequestsOut));
   writeFileSync(join(opts.outDir, "details.jsonl"), text(detailsOut));
   const summary: BatchSummary = {
     requests: requests.length,
@@ -194,7 +224,7 @@ async function runLegacyBatch(opts: BatchOptions, lines: string[]): Promise<Batc
   const dataset = loadDataset(opts.dataDir);
   const forecast: Forecast | null = safe(() => loadWeather(opts.dataDir));
   const holidays: Holiday[] = safe(() => loadHolidays(opts.dataDir)) ?? [];
-  const requests = lines.map((l, i) => parseRequestLine(l, i + 1)); // fail before any model is called
+  const requests = lines.map((l, i) => parseRequestLine(l, i + 1));
 
   mkdirSync(opts.outDir, { recursive: true });
   const plansOut: string[] = [];
@@ -254,7 +284,6 @@ async function runLegacyBatch(opts: BatchOptions, lines: string[]): Promise<Batc
       if (short.draft === null) {
         record = failedRecord(r, short.warning, short.toolCalls.length, short.seconds);
       } else {
-        // No human in a batch: the first confirmation keeps everything the agent proposed.
         const ctx2: ToolContext = { ...ctx, seenPlaceIds: new Set() };
         const task = scheduleTask(
           ctx2,
@@ -361,7 +390,7 @@ interface Io {
   error: (m: string) => void;
 }
 
-/** `npm run agent -- --data <dir> --requests <file> --out <dir>`. Returns the exit code. */
+/** `npm run agent -- --data <dir> --requests <file.jsonl> --out <dir>`. Returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
   const opt = (name: string) => {
     const i = argv.indexOf(`--${name}`);
