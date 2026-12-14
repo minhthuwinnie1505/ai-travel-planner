@@ -7,8 +7,8 @@ Items marked **TO DO** need a person (a deployment, a real model run, a video); 
 | Evidence                         | Where                                                                                            |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Repository, tag `pa3`            | **TO DO** link after pushing the branch and tagging                                              |
-| Deployment URL                   | **TO DO**                                                                                        |
-| 4 test accounts                  | **TO DO** (the `SEED_USERS` values; never in git)                                                |
+| Deployment URL                   | `https://ai-travel-planner-80ym.onrender.com`                                                    |
+| 4 test accounts                  | `u1`, `u2`, `u3`, `u4` (configured in `SEED_USERS` on Render; passwords never in git)            |
 | Dataset version                  | README "Dataset"                                                                                 |
 | Agent command                    | `npm run agent -- --data <dir> --requests <file> --out <dir>` (`docs/contract/agent-command.md`) |
 | Committed real run + eval report | `runs/dev-1/` (`plans.jsonl`, `tool-log.jsonl`, `summary.json`, `eval.json`, `eval-report.txt`)  |
@@ -16,15 +16,15 @@ Items marked **TO DO** need a person (a deployment, a real model run, a video); 
 
 ## Criteria and where the work is
 
-| #   | Criterion                | Evidence                                                                                                          |
-| --- | ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| 1   | Search, groups, deployed | `src/search.ts`, `src/groups.ts`, `public/`; `test/search.test.ts`, `groups.test.ts`, `ui.test.ts`                |
-| 2   | Agent, 7 tools, limits   | `src/agent.ts`, `src/tools.ts`, `src/tasks.ts`; README "The agent" & "Cost of one plan" (`gemini-3.5-flash-lite`) |
-| 3   | Two confirmations        | `src/plans.ts`, `src/savePlan.ts`; `test/confirmations.test.ts`, `confirm-failures.test.ts`                       |
-| 4   | Validator V1 to V5       | `src/validator.ts`; `test/validator.test.ts` (26), `save-validator.test.ts`                                       |
-| 5   | Agent command, eval      | `src/cli.ts`, `test/trip-batch.test.ts`; `runs/dev-1/` (`9/12` plans ok, `0` violations on all 9 plans)           |
-| 6   | Tests first              | `git log`: each `test:` commit precedes its `feat:` commit, red then green                                        |
-| 7   | AI-LOG                   | `AI-LOG.md` entries 3 to 5                                                                                        |
+| #   | Criterion                | Evidence                                                                                                                                                  |
+| --- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Search, groups, deployed | `src/search.ts`, `src/groups.ts`, `public/`; `test/search.test.ts`, `groups.test.ts`, `ui.test.ts`; live at `https://ai-travel-planner-80ym.onrender.com` |
+| 2   | Agent, 7 tools, limits   | `src/agent.ts`, `src/tools.ts`, `src/tasks.ts`; README "The agent" & "Cost of one plan" (`gemini-3.5-flash-lite`)                                         |
+| 3   | Two confirmations        | `src/plans.ts`, `src/savePlan.ts`; `test/confirmations.test.ts`, `confirm-failures.test.ts`                                                               |
+| 4   | Validator V1 to V5       | `src/validator.ts`; `test/validator.test.ts` (26), `save-validator.test.ts`                                                                               |
+| 5   | Agent command, eval      | `src/cli.ts`, `test/trip-batch.test.ts`; `runs/dev-1/` (`9/12` plans ok, `0` violations on all 9 plans)                                                   |
+| 6   | Tests first              | `git log`: each `test:` commit precedes its `feat:` commit, red then green                                                                                |
+| 7   | AI-LOG                   | `AI-LOG.md` entries 3 to 5                                                                                                                                |
 
 ## Data
 
