@@ -4,3 +4,5 @@ coverage
 package-lock.json
 data/shared
 travel-eval
+runs/
+ai-travel-planner-old/

@@ -104,7 +104,8 @@ const clip = (s: string, n = 8000) => (s.length > n ? `${s.slice(0, n)}…[cut]`
 
 /**
  * Builds a compact model context without changing the full run history.
- * Tool results retain their tool names and arguments.
+ * Tool results retain their original names, arguments and complete contents.
+ * Consecutive tool messages are merged into one message for the model.
  */
 export function projectMessagesForModel(messages: Message[]): Message[] {
   const projected: Message[] = [];
@@ -124,10 +125,22 @@ export function projectMessagesForModel(messages: Message[]): Message[] {
         };
 
         if (action.action === "tool" && typeof action.name === "string") {
-          projected.push({
+          const toolMessage: Message = {
             role: "tool",
-            content: `TOOL CALL: ${action.name}\nARGUMENTS: ${JSON.stringify(action.args ?? {})}\nTOOL RESULT:\n${next.content}`,
-          });
+            content:
+              `TOOL CALL: ${action.name}\n` +
+              `ARGUMENTS: ${JSON.stringify(action.args ?? {})}\n` +
+              `TOOL RESULT:\n${next.content}`,
+          };
+
+          const previous = projected[projected.length - 1];
+
+          if (previous?.role === "tool") {
+            previous.content +=
+              "\n\n========== NEXT TOOL CALL ==========\n\n" + toolMessage.content;
+          } else {
+            projected.push(toolMessage);
+          }
 
           i++;
           continue;
@@ -204,11 +217,24 @@ export async function runAgent<T>(opts: {
       opts.onModelRequest?.(modelMessages, modelCalls);
 
       reply = await model.next(modelMessages, controller.signal);
-    } catch {
-      warning =
-        controller.signal.aborted || elapsedMs() >= limits.maxSeconds * 1000
-          ? "seconds"
-          : "model_error";
+    } catch (error: unknown) {
+      const timedOut = controller.signal.aborted || elapsedMs() >= limits.maxSeconds * 1000;
+
+      if (timedOut) {
+        console.error(`[Agent] Model call ${modelCalls} timed out.`);
+        warning = "seconds";
+      } else {
+        const message = error instanceof Error ? error.message : String(error);
+
+        console.error(
+          `[Agent] Model call ${modelCalls} failed:`,
+          error instanceof Error ? error.name : "UnknownError",
+          message.slice(0, 500),
+        );
+
+        warning = "model_error";
+      }
+
       break;
     } finally {
       clearTimeout(timer);

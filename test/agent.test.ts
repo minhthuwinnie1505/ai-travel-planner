@@ -84,6 +84,51 @@ describe("projectMessagesForModel", () => {
 
     expect(projectMessagesForModel(messages)).toEqual(messages);
   });
+  it("merges consecutive tool results while preserving each tool call", () => {
+    const messages: Message[] = [
+      { role: "user", content: "Find museums and parks" },
+      {
+        role: "assistant",
+        content: JSON.stringify({
+          action: "tool",
+          name: "search_places",
+          args: { type: "museum" },
+        }),
+      },
+      { role: "tool", content: '{"places":[{"id":"museum-1"}]}' },
+      {
+        role: "assistant",
+        content: JSON.stringify({
+          action: "tool",
+          name: "search_places",
+          args: { type: "park" },
+        }),
+      },
+      { role: "tool", content: '{"places":[{"id":"park-1"}]}' },
+    ];
+
+    const projected = projectMessagesForModel(messages);
+
+    expect(projected).toHaveLength(2);
+    expect(projected[1]).toEqual({
+      role: "tool",
+      content:
+        "TOOL CALL: search_places\n" +
+        'ARGUMENTS: {"type":"museum"}\n' +
+        "TOOL RESULT:\n" +
+        '{"places":[{"id":"museum-1"}]}' +
+        "\n\n========== NEXT TOOL CALL ==========\n\n" +
+        "TOOL CALL: search_places\n" +
+        'ARGUMENTS: {"type":"park"}\n' +
+        "TOOL RESULT:\n" +
+        '{"places":[{"id":"park-1"}]}',
+    });
+
+    // Original conversation history must remain unchanged.
+    expect(messages).toHaveLength(5);
+    expect(messages[2]?.content).toContain("museum-1");
+    expect(messages[4]?.content).toContain("park-1");
+  });
 });
 
 const run = (model: FakeModel, over: Partial<Parameters<typeof runAgent<Draft>>[0]> = {}) =>

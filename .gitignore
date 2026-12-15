@@ -14,3 +14,15 @@ coverage/
 # OS and editor
 .DS_Store
 .claude/settings.local.json
+ai-travel-planner-old/
+
+# Local backups and temporary diagnostic artifacts
+ai-travel-planner-old/
+node
+tatus --short
+*.bak
+*.patch
+*.jsonl
+video.mp4
+runs/test-groq-*/
+runs/test-groq/
