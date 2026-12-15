@@ -167,10 +167,10 @@ export function scheduleTask(
       `2. Call get_weather for the requested date. Avoid outdoor stops during hours with rain probability above 60%.\n` +
       `3. Call get_menu for the places you intend to include. Use actual item IDs and opening hours returned by the tool.\n` +
       `4. Build a chronological schedule. Each stop must fit within its place's opening hours.\n` +
-      `5. Check travel time between consecutive stops using get_travel_time. Leave enough time for travel.\n` +
+      `5. Check travel time only between consecutive stops in your planned order (not all pairs) using get_travel_time. Leave enough time for travel.\n` +
       `6. Include appropriate menu items for group members. Use valid member references and item IDs.\n` +
-      `7. Call compute_cost to check individual and group spending limits. Do not calculate costs yourself.\n` +
-      `8. Call validate_plan with the complete draft. Fix any reported violations before submitting your final answer.\n\n` +
+      `7. Call validate_plan (or compute_cost at most once, then validate_plan) with the complete draft to check spending caps and all rules.\n` +
+      `8. You have at most 12 tool calls total: if you still have a violation after 1-2 checks or have used 9+ tool calls, submit your best final answer immediately.\n\n` +
       `SCHEDULE RULES:\n` +
       `- Use HH:MM for start and end times, using 24-hour time.\n` +
       `- Each stop must have a valid placeId, start, end, and items array.\n` +
@@ -248,5 +248,6 @@ export function scheduleTask(
         }),
       ];
     },
+    fallback: () => ctx.bestValidated?.stops ?? null,
   };
 }

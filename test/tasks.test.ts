@@ -188,4 +188,25 @@ describe("end to end with a fake model", () => {
     expect(r.warning?.limit).toBe("repair_rounds");
     expect(r.violations.every((v) => v.code === "unknown_place")).toBe(true);
   });
+
+  it("recovers the best validate_plan draft in scheduleTask when tool calls run out", async () => {
+    const c = ctxSeeing(["p1"]);
+    const stops = [
+      {
+        placeId: "p1",
+        start: "09:00",
+        end: "10:00",
+        items: [{ itemId: "p1_m", memberRef: "m1", qty: 1 }],
+      },
+    ];
+    const model = new FakeModel(Array.from({ length: 15 }, () => tool("validate_plan", { stops })));
+    const r = await runAgent({
+      model,
+      tools: createTools(c),
+      task: scheduleTask(c, REQ, { shortlist: ["p1"], pinned: ["p1"], removed: [] }, null),
+    });
+    expect(r.warning?.limit).toBe("tool_calls");
+    expect(r.draft).not.toBeNull();
+    expect(r.draft?.[0]?.placeId).toBe("p1");
+  });
 });

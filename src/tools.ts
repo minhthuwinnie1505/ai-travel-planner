@@ -3,6 +3,7 @@ import { computeCost } from "./cost.js";
 import type { Forecast, Holiday, Place } from "./data.js";
 import { sanitizeInterest } from "./privacy.js";
 import { isCandidate, isWeekday, searchPlaces } from "./search.js";
+import type { Stop } from "./schedule.js";
 import { travelMinutes } from "./travel.js";
 import { validateSchedule } from "./validator.js";
 
@@ -30,6 +31,8 @@ export interface ToolContext {
   redactTerms: string[];
   /** Candidate places the model has seen through search_places or get_menu in this run. */
   seenPlaceIds: Set<string>;
+  /** Best valid-shaped stops passed to validate_plan during this run, used if a limit cuts the loop short. */
+  bestValidated?: { stops: Stop[]; violationCount: number };
 }
 
 export const TOOL_NAMES = [
@@ -268,6 +271,12 @@ export function createTools(ctx: ToolContext): ToolSet {
           date: ctx.date,
           forecast: await ctx.weather.getForecast(),
         });
+        if (
+          stops.length > 0 &&
+          (!ctx.bestValidated || violations.length < ctx.bestValidated.violationCount)
+        ) {
+          ctx.bestValidated = { stops, violationCount: violations.length };
+        }
         return {
           ok: violations.length === 0,
           violations: violations.map((v) => ({
