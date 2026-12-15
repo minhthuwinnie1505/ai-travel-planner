@@ -4,18 +4,14 @@ Hạn nộp: **22:00 Chủ nhật 13/12/2026** (đề bài mới; rubric cũ ghi
 
 ## Làm ngay, không phụ thuộc dữ liệu
 
-1. **Deploy web** lên nơi chạy Node liên tục (gợi ý Render), không dùng Vercel vì dữ liệu nằm trong bộ nhớ.
-   - Chạy bằng `npm ci && npm start`.
-   - Đặt biến môi trường trên máy chủ: `NODE_ENV=production`, `SEED_USERS` (4 tài khoản dạng `id:mật khẩu`), `MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_API_KEY`, `DATA_DIR`. Không đưa các giá trị này vào git.
-   - Thử đăng nhập, tạo nhóm, tìm một địa điểm.
-   - Điền URL và 4 tài khoản vào `PA3.md`. Web phải chạy đến hết đợt chấm PA#4.
+1. ~~**Deploy web** lên nơi chạy Node liên tục (Render).~~ Đã deploy Live tại `https://ai-travel-planner-80ym.onrender.com` (`npm ci --include=dev` và `npm start`, `NODE_ENV=production`, `DATA_DIR=data/shared`, `WEATHER_SOURCE=file`, `MODEL_PROVIDER=gemini`, `MODEL_NAME=gemini-3.5-flash-lite`, 4 tài khoản `SEED_USERS`: `u1`–`u4`). Nhớ giữ service chạy đến hết đợt chấm PA#4 và điền thông tin tài khoản vào phần nộp bài (không đưa mật khẩu vào git).
 2. **Review code PR #7** và điền mục 5 trong `AI-LOG.md` (đã đọc gì, sửa hay từ chối gì).
-3. **Lấy khoá model** (Gemini) và chỉ để ở biến môi trường của máy chủ.
+3. ~~**Lấy khoá model** (Gemini) và chỉ để ở biến môi trường của máy chủ.~~ Đã cấu hình trên Render (không đưa vào git).
 
 ## Sau khi có bộ dev (thứ Hai 7/12)
 
 4. ~~Tải bộ dev và chỉnh code theo định dạng thật.~~ Xong: `travel-eval/` nằm trong repo nguyên bản, `data/shared` là dữ liệu owner ở commit `50d277c`, code đọc đúng định dạng request, plan và tool-log.
-5. ~~Chạy với model thật rồi chạy `eval.mjs`~~ Xong một phần: đã chạy với `gemini-3.5-flash-lite` ra `runs/dev-1/` (`9/12` ok, `0` violations trên 9 plan, `3` `MISSING_PLAN` ở `d07`–`d09`); cần commit `runs/dev-1/` (`plans.jsonl`, `tool-log.jsonl`, `summary.json`, `eval.json`, `eval-report.txt`). Không sửa `eval.mjs` hay dữ liệu.
+5. ~~Chạy với model thật rồi chạy `eval.mjs`~~ Xong: đã chạy với `gemini-3.5-flash-lite` và commit `runs/dev-1/` (`9/12` ok, `0` violations trên 9 plan, `3` `MISSING_PLAN` ở `d07`–`d09`). Không sửa `eval.mjs` hay dữ liệu.
 6. ~~Điền README: tên model, phiên bản dataset, chi phí mỗi kế hoạch (có phép tính).~~ Đã cập nhật trong `README.md`.
 7. Điền điểm tự đánh giá trong `SELF_ASSESSMENT_REPORT.md`, ghi thật cả phần chưa làm được.
 

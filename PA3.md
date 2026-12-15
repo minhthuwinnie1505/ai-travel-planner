@@ -69,8 +69,7 @@ Use the **"Lập kế hoạch"** tab.
 ### Criterion 4: Validator at Save
 
 Endpoint: `POST /plans/{id}/save'
-Header: `Idempotency-Key`
-Body: `{"confirmed":true}`
+Header: `Idempotency-Key`Body:`{"confirmed":true}`
 
 1. After the first confirmation, modify the draft using `PUT /plans/{id}/stops` to break a constraint. Examples include:
    - A place is closed.
