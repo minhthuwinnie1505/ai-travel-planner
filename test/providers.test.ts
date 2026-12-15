@@ -125,6 +125,93 @@ describe("GeminiModel", () => {
   it("refuses to start without a key", () => {
     expect(() => new GeminiModel({ apiKey: "" })).toThrow();
   });
+
+  it("reconstructs alternating model and user turns from projected tool messages", async () => {
+    const projectedToolMessage = {
+      role: "tool" as const,
+      content:
+        'TOOL CALL: search_places\nARGUMENTS: {"type":"museum"}\nTOOL RESULT:\n{"places":[]}',
+    };
+    const f = fakeFetch(() => ({
+      body: geminiBody('{"action":"final","output":{"placeIds":[]}}'),
+    }));
+    await new GeminiModel({ apiKey: SECRET, fetchImpl: f.impl }).next(
+      [messages[0]!, messages[1]!, projectedToolMessage],
+      new AbortController().signal,
+    );
+    const sent = JSON.parse(String(f.calls[0]!.init.body));
+    expect(sent.contents.map((c: { role: string }) => c.role)).toEqual(["user", "model", "user"]);
+    expect(sent.contents[1].parts[0].text).toBe(
+      '{"action":"tool","name":"search_places","args":{"type":"museum"}}',
+    );
+    expect(sent.contents[2].parts[0].text).toBe('TOOL RESULT: {"places":[]}');
+  });
+
+  it("splits merged consecutive projected tool blocks into alternating turns", async () => {
+    const mergedProjected = {
+      role: "tool" as const,
+      content:
+        'TOOL CALL: get_profile\nARGUMENTS: {}\nTOOL RESULT:\n{"members":[]}' +
+        "\n\n========== NEXT TOOL CALL ==========\n\n" +
+        'TOOL CALL: get_weather\nARGUMENTS: {"date":"2026-12-16"}\nTOOL RESULT:\n{"available":true}',
+    };
+    const f = fakeFetch(() => ({
+      body: geminiBody('{"action":"final","output":{"placeIds":[]}}'),
+    }));
+    await new GeminiModel({ apiKey: SECRET, fetchImpl: f.impl }).next(
+      [messages[0]!, messages[1]!, mergedProjected],
+      new AbortController().signal,
+    );
+    const sent = JSON.parse(String(f.calls[0]!.init.body));
+    expect(sent.contents.map((c: { role: string }) => c.role)).toEqual([
+      "user",
+      "model",
+      "user",
+      "model",
+      "user",
+    ]);
+    expect(sent.contents[3].parts[0].text).toBe(
+      '{"action":"tool","name":"get_weather","args":{"date":"2026-12-16"}}',
+    );
+  });
+
+  it("skips thinking parts and recovers the final action if extra text is emitted", async () => {
+    const f = fakeFetch(() => ({
+      body: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { thought: true, text: "thinking about places..." },
+                { text: 'thought\n{"action":"final","output":{"stops":[]}}' },
+              ],
+            },
+          },
+        ],
+      },
+    }));
+    const r = await new GeminiModel({ apiKey: SECRET, fetchImpl: f.impl }).next(
+      messages,
+      new AbortController().signal,
+    );
+    expect(r.step).toEqual({ kind: "final", output: { stops: [] } });
+  });
+
+  it("retries transient HTTP 503 responses and succeeds on retry", async () => {
+    let calls = 0;
+    const f = fakeFetch(() => {
+      calls++;
+      if (calls === 1) return { status: 503, body: { error: { message: "high demand" } } };
+      return { body: geminiBody('{"action":"final","output":{"ok":true}}') };
+    });
+    const r = await new GeminiModel({
+      apiKey: SECRET,
+      fetchImpl: f.impl,
+      retryDelaysMs: [0],
+    }).next(messages, new AbortController().signal);
+    expect(calls).toBe(2);
+    expect(r.step).toEqual({ kind: "final", output: { ok: true } });
+  });
 });
 
 describe("GroqModel", () => {

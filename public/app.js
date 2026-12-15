@@ -788,6 +788,10 @@ function renderProposal(root) {
     render();
   };
 
+  const pinCount = p.places.filter((pl) => p.marks[pl.id] === "pin").length;
+  const remCount = p.places.filter((pl) => p.marks[pl.id] === "remove").length;
+  const restCount = p.places.length - pinCount - remCount;
+
   root.append(
     h(
       "section",
@@ -798,7 +802,7 @@ function renderProposal(root) {
       h(
         "p",
         { class: "muted" },
-        `AI đề xuất ${p.places.length} địa điểm. Hãy chọn các địa điểm bạn muốn giữ lại, loại bỏ những địa điểm không phù hợp, sau đó xác nhận. Lịch trình chưa được tạo ở bước này.`,
+        `AI đề xuất ${p.places.length} địa điểm. Bạn có thể chọn "Giữ lại" nhiều địa điểm cùng lúc hoặc "Loại bỏ" những nơi không phù hợp, sau đó xác nhận. Lịch trình chưa được tạo ở bước này.`,
       ),
 
       warningBox(p.warning),
@@ -827,13 +831,19 @@ function renderProposal(root) {
             "button",
             {
               type: "button",
-              class: p.marks[pl.id] === "remove" ? "on" : "",
+              class: p.marks[pl.id] === "remove" ? "on remove" : "",
               "aria-pressed": p.marks[pl.id] === "remove",
               onclick: () => mark(pl.id, "remove"),
             },
             "Loại bỏ",
           ),
         ),
+      ),
+
+      h(
+        "p",
+        { class: "muted" },
+        `Đã giữ lại: ${pinCount} · Loại bỏ: ${remCount} · Chưa đánh dấu: ${restCount}`,
       ),
 
       h(
