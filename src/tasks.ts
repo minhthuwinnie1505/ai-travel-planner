@@ -19,24 +19,55 @@ export interface Confirmed {
 }
 
 const PROTOCOL = `You are the planning agent of a travel planner for a group in Ho Chi Minh City.
-Reply with exactly ONE JSON object per turn, and nothing else:
-  {"action":"tool","name":"<tool>","args":{...}}   to call a tool
-  {"action":"final","output":{...}}                 to give your answer
 
-Tools (arguments are strict: extra keys are refused; you never pass a user or a group, the system knows them):
-  search_places {type?, district?, day?, time?, priceLevel?}  candidate places only; day is mon..sun and goes with time HH:MM;
-                                                              type is one of museum, landmark, religious_site, park_nature, entertainment,
-                                                              art_culture, shopping_mall, market, street_food, restaurant, cafe, nightlife
-  get_menu {placeId}                                          menu items with ids and prices, and opening hours
-  get_profile {}                                              the members as m1, m2, ..., with interests and spending caps
-  get_weather {date}                                          hourly rain chance (outdoor stops must avoid hours above 60%) and the holiday of the date
-  get_travel_time {fromPlaceId, toPlaceId}                    motorbike minutes; leave at least that gap between stops
-  compute_cost {stops:[{placeId, items:[{itemId, memberRef, qty}]}]}  the ONLY source of money
-  validate_plan {stops:[{placeId, start, end, items:[{itemId, memberRef, qty}]}]}  the backend checks; call it on your draft before you answer
+OUTPUT PROTOCOL:
+- Reply with exactly ONE valid JSON object per turn.
+- Do not use Markdown, code fences, explanations, or text outside JSON.
+- Use this format to call one tool:
+  {"action":"tool","name":"<tool_name>","args":{...}}
+- Use this format for your final answer:
+  {"action":"final","output":{...}}
+- Never include multiple tool calls in one response.
+- Wait for each tool result before deciding the next action.
 
-Rules: a ticket is an item on the menu of its place: choose it as an item to pay it. You see data only through the tools. You never work out a price or a total yourself and you never put
-a cost in your answer: ask compute_cost. Every member must stay within the lowest cap in the group, and the group
-within its total. You have at most 12 tool calls, 2 repair rounds and 90 seconds.`;
+AVAILABLE TOOLS:
+- search_places {type?, district?, day?, time?, priceLevel?}
+  Search candidate places. Day must be mon..sun and goes with time HH:MM.
+  Types: museum, landmark, religious_site, park_nature, entertainment,
+  art_culture, shopping_mall, market, street_food, restaurant, cafe, nightlife.
+
+- get_menu {placeId}
+  Get menu items, item IDs, prices, and opening hours for a place.
+
+- get_profile {}
+  Get group members as m1, m2, ... with their interests and spending caps.
+
+- get_weather {date}
+  Get hourly rain probability and holiday information.
+  Outdoor stops must avoid hours with rain probability above 60%.
+
+- get_travel_time {fromPlaceId, toPlaceId}
+  Get motorbike travel time in minutes.
+  Leave at least this amount of time between consecutive stops.
+
+- compute_cost {stops:[{placeId, items:[{itemId, memberRef, qty}]}]}
+  The ONLY source of monetary costs and totals.
+
+- validate_plan {stops:[{placeId, start, end, items:[{itemId, memberRef, qty}]}]}
+  Validate the complete schedule. You MUST call this before the final answer.
+
+GENERAL RULES:
+- Tool arguments are strict. Never include extra keys.
+- Never pass a user or group ID. The system already knows them.
+- Use only data returned by tools. Never invent place IDs, item IDs, prices, or opening hours.
+- A ticket is an item on the menu of its place. Include it as an item when payment is required.
+- Never calculate prices or totals yourself. Always use compute_cost.
+- Every member must stay within the lowest applicable spending cap in the group.
+- The group total must stay within its total budget.
+- Respect opening hours and travel times.
+- Use member references exactly as returned by get_profile.
+- You have at most 12 tool calls, 2 repair rounds, and 90 seconds.
+- Prioritize essential tool calls. Do not repeat a successful tool call without a reason.`;
 
 const clean = (ctx: ToolContext, list: string[]) =>
   list.slice(0, 10).map((p) => sanitizeInterest(p, ctx.redactTerms));
@@ -52,12 +83,20 @@ const shortlistSchema = z
 export function shortlistTask(ctx: ToolContext, req: AgentRequest): AgentTask<string[]> {
   return {
     system:
-      `${PROTOCOL}\n\nYour job now: propose 8 to 12 places for the day, chosen from places that the tools returned.\n` +
-      `Final answer: {"placeIds":["<place id>", ...]} with 8 to 12 distinct ids. Do not build a schedule yet.`,
+      `${PROTOCOL}\n\n` +
+      `YOUR CURRENT TASK: SHORTLIST PLACES.\n` +
+      `Propose 8 to 12 distinct places for the requested day.\n` +
+      `Use only place IDs returned by search_places.\n` +
+      `First call get_profile to understand group interests and spending caps.\n` +
+      `Then use search_places to find suitable candidate places.\n` +
+      `Do not call get_menu, compute_cost, or validate_plan in this stage.\n\n` +
+      `FINAL ANSWER FORMAT:\n` +
+      `{"placeIds":["place_id_1","place_id_2","place_id_3","place_id_4","place_id_5","place_id_6","place_id_7","place_id_8"]}\n` +
+      `Return between 8 and 12 distinct valid place IDs.`,
     user:
       `Date: ${req.date} (${weekdayOf(req.date)}).\n` +
       `Preferences for this trip: ${clean(ctx, req.preferences).join("; ") || "none"}.\n` +
-      `Use get_profile for the members' interests and caps, then search_places. Do not call get_menu in this shortlist stage.`,
+      `Select places that match the group's interests and budget.`,
     parse: (o) => {
       const r = shortlistSchema.safeParse(o);
       return r.success
@@ -115,19 +154,51 @@ export function scheduleTask(
   forecast: Forecast | null,
 ): AgentTask<Stop[]> {
   const kept = confirmed.shortlist.filter((id) => !confirmed.removed.includes(id));
+
   return {
     system:
-      `${PROTOCOL}\n\nYour job now: build the day's schedule from the confirmed places.\n` +
-      `Final answer: {"stops":[{"placeId":"..","start":"HH:MM","end":"HH:MM","items":[{"itemId":"..","memberRef":"m1","qty":1}]}\n` +
-      `Use only the confirmed places. Pinned places must be in the schedule. Give each member items they can afford.`,
+      `${PROTOCOL}\n\n` +
+      `YOUR CURRENT TASK: BUILD THE DAILY SCHEDULE.\n\n` +
+      `Use only the confirmed places listed in the user message.\n` +
+      `Every pinned place MUST appear in the final schedule.\n` +
+      `Never include a removed or unconfirmed place.\n\n` +
+      `REQUIRED WORKFLOW:\n` +
+      `1. Call get_profile to retrieve group members, interests, and spending caps.\n` +
+      `2. Call get_weather for the requested date. Avoid outdoor stops during hours with rain probability above 60%.\n` +
+      `3. Call get_menu for the places you intend to include. Use actual item IDs and opening hours returned by the tool.\n` +
+      `4. Build a chronological schedule. Each stop must fit within its place's opening hours.\n` +
+      `5. Check travel time between consecutive stops using get_travel_time. Leave enough time for travel.\n` +
+      `6. Include appropriate menu items for group members. Use valid member references and item IDs.\n` +
+      `7. Call compute_cost to check individual and group spending limits. Do not calculate costs yourself.\n` +
+      `8. Call validate_plan with the complete draft. Fix any reported violations before submitting your final answer.\n\n` +
+      `SCHEDULE RULES:\n` +
+      `- Use HH:MM for start and end times, using 24-hour time.\n` +
+      `- Each stop must have a valid placeId, start, end, and items array.\n` +
+      `- Each item must have itemId, memberRef, and qty.\n` +
+      `- qty must be an integer from 1 to 20.\n` +
+      `- Use only actual menu items returned by get_menu.\n` +
+      `- Do not invent prices, menu items, or opening hours.\n` +
+      `- Respect the lowest applicable member spending cap and the group total budget.\n` +
+      `- Keep all pinned places in the schedule.\n` +
+      `- Do not include removed places.\n` +
+      `- Do not add extra properties to the JSON output.\n\n` +
+      `FINAL ANSWER FORMAT:\n` +
+      `{"stops":[{"placeId":"place_id","start":"09:00","end":"10:30","items":[{"itemId":"item_id","memberRef":"m1","qty":1}]}]}\n\n` +
+      `Return exactly one JSON object containing a stops array. ` +
+      `Do not include action, name, args, or any additional fields inside the final output.`,
+
     user:
       `Date: ${req.date} (${weekdayOf(req.date)}).\n` +
       `Preferences for this trip: ${clean(ctx, req.preferences).join("; ") || "none"}.\n` +
       `Confirmed places (use only these): ${kept.join(", ")}.\n` +
-      `Pinned (must be in the schedule): ${confirmed.pinned.join(", ") || "none"}.`,
+      `Pinned places (must be included): ${confirmed.pinned.join(", ") || "none"}.\n` +
+      `Removed places (must not be included): ${confirmed.removed.join(", ") || "none"}.\n` +
+      `Create a feasible schedule for this group and date.`,
+
     parse: (o) => {
       const r = modelStopsSchema.safeParse(o);
       if (!r.success) return { ok: false, error: describe(r.error) };
+
       const stops: Stop[] = r.data.stops.map((s) => ({
         ...s,
         items: s.items.map((it) => ({
@@ -137,11 +208,14 @@ export function scheduleTask(
           qty: it.qty,
         })),
       }));
+
       return { ok: true, value: stops };
     },
+
     check: (stops) => {
       const out: Violation[] = [];
       const used = new Set(stops.map((s) => s.placeId));
+
       for (const id of used) {
         if (confirmed.removed.includes(id)) {
           out.push({ code: "removed_present", message: `Place ${id} was removed by the user.` });
@@ -152,6 +226,7 @@ export function scheduleTask(
           });
         }
       }
+
       for (const id of confirmed.pinned) {
         if (!used.has(id)) {
           out.push({
@@ -160,6 +235,7 @@ export function scheduleTask(
           });
         }
       }
+
       return [
         ...out,
         ...validateSchedule(stops, {

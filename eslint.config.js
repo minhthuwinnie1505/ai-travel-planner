@@ -2,7 +2,9 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["node_modules", "dist", "coverage", "travel-eval"] },
+  {
+    ignores: ["node_modules", "dist", "coverage", "travel-eval", "runs"],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

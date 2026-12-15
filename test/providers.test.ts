@@ -241,6 +241,56 @@ describe("GroqModel", () => {
     expect(sent.messages[3].content).toContain("TOOL RESULT");
   });
 
+  it("sends hidden reasoning format and disables reasoning for Qwen 3.8 27B", async () => {
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: {
+              content: '{"action":"final","output":{}}',
+            },
+          },
+        ],
+      },
+    }));
+
+    await new GroqModel({
+      apiKey: SECRET,
+      model: "qwen/qwen3.8-27b",
+      fetchImpl: f.impl,
+    }).next(messages, new AbortController().signal);
+
+    const sent = JSON.parse(String(f.calls[0]!.init.body));
+
+    expect(sent.reasoning_format).toBe("hidden");
+    expect(sent.reasoning_effort).toBe("none");
+  });
+
+  it("does not send reasoning_format for GPT-OSS models", async () => {
+    const f = fakeFetch(() => ({
+      body: {
+        choices: [
+          {
+            message: {
+              content: '{"action":"final","output":{}}',
+            },
+          },
+        ],
+      },
+    }));
+
+    await new GroqModel({
+      apiKey: SECRET,
+      model: "openai/gpt-oss-20b",
+      fetchImpl: f.impl,
+    }).next(messages, new AbortController().signal);
+
+    const sent = JSON.parse(String(f.calls[0]!.init.body));
+
+    expect(sent.reasoning_format).toBeUndefined();
+    expect(sent.reasoning_effort).toBeUndefined();
+  });
+
   it("turns a tool action into a tool step and reports token usage", async () => {
     const f = fakeFetch(() => ({
       body: {

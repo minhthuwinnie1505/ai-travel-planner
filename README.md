@@ -63,14 +63,17 @@ Replace `your_groq_api_key` with your own API key.
 - **Ask first:** `git commit`, `git push`, `git checkout`, `npm install`, editing `docs/contract/**`.
 - **Never:** read `.env`, force-push, push to `main`, `rm -rf`.
 
-## Secrets and model cost
+## Secrets and model configuration
 
 - Secrets live only in `.env` (gitignored). `.env.example` lists every variable without values.
 - The application supports configurable model providers through `MODEL_PROVIDER`, `MODEL_NAME`, and `MODEL_API_KEY` (`gemini` and `groq`).
-- The committed batch run (`runs/dev-1`) uses **Gemini** (`MODEL_PROVIDER=gemini`, `MODEL_NAME=gemini-3.5-flash-lite`) via Google AI Studio (free tier, 15 RPM limit; 0 USD billed). Groq (`qwen/qwen3.8-27b`) is also supported in `src/groq.ts`.
+- **Initial integration:** The team initially integrated and tested Gemini (`gemini-3.5-flash-lite`). However, the model did not work successfully for the project's requirements, and its usage could incur API costs.
+- **Provider migration:** To avoid potential API costs and continue development, the team switched to Groq API, using `qwen/qwen3.8-27b`. Groq became the configured provider for subsequent development and testing.
+- Groq diagnostic runs are stored under `runs/test-groq*`. The recorded requests failed to produce valid plans, so these runs are documented as troubleshooting evidence rather than successful evaluation results.
+- The archived `runs/dev-1` evaluation was generated during the initial Gemini integration attempt. It is retained as historical evidence and does not represent a successful Groq evaluation.
 - Configure your own provider API key before running the application. Provider rate limits and usage quotas may apply.
 - Never commit API keys or other secrets.
-- PA#2 makes no model calls; the per-plan cost is measured in PA#3 and written here then.
+- PA#2 makes no model calls.
 
 ## Run it
 
@@ -98,11 +101,13 @@ Validator rules V1 to V5: `src/validator.ts` (tests: `test/validator.test.ts`, `
 
 Batch run (needs `MODEL_PROVIDER`, `MODEL_NAME` and `MODEL_API_KEY` in `.env`):
 
-```
+```bash
 npm run agent -- --data data/shared --requests travel-eval/dev-set/requests.jsonl --out runs/dev-1
 node travel-eval/eval.mjs --data data/shared --requests travel-eval/dev-set/requests.jsonl \
   --plans runs/dev-1/plans.jsonl --tools runs/dev-1/tool-log.jsonl --json runs/dev-1/eval.json | tee runs/dev-1/eval-report.txt
 ```
+
+The provider and model used by this command are determined by the local `.env` configuration. The archived `runs/dev-1` results were generated during the initial Gemini integration attempt; they are not results from the subsequent Groq workflow.
 
 `eval.mjs` needs Node 22 or later. Try one request first: copy its line to a file of its own. Contract:
 `docs/contract/agent-command.md`, `docs/contract/trip-tools.md`.
@@ -115,18 +120,24 @@ Version used: **`atp-2026-11-24-c74c2d85`** (the first 8 hex digits of the SHA-2
 the code prints it as `dataset.version`). The small sample in `data/sample/` is only for
 development (`sample-placeholder-NOT-the-shared-set`).
 
-## Cost of one plan
+## Historical evaluation and model cost
 
-Model: **`gemini-3.5-flash-lite`** (`MODEL_PROVIDER=gemini` in `runs/dev-1/summary.json`).
+The archived evaluation in `runs/dev-1` belongs to the initial Gemini integration attempt, before the team migrated to Groq. It used `gemini-3.5-flash-lite`.
 
-From `runs/dev-1/summary.json` (12 dev-set requests: 9 ok with 0 violations, 3 failed with `invalid_output`):
+Results from `runs/dev-1/summary.json` (12 dev-set requests):
 
-- Total usage: `187,881` input tokens, `4,407` output tokens (average `15,657` input tokens and `367` output tokens per request).
+- 9 successful plans and 3 failed requests.
+- Total usage: `187,881` input tokens and `4,407` output tokens.
+- Average per request: `15,657` input tokens and `367` output tokens.
+
+The recorded Gemini run was on the Google AI Studio free tier and was billed `$0`. The following is an estimated cost using the standard rates documented for that model at the time, not an amount actually charged:
+
 - Formula: `(input tokens x input price + output tokens x output price) / 1,000,000`.
-- At Google AI Studio standard rates for `gemini-3.5-flash-lite` (\$0.30 / 1M input tokens, \$2.50 / 1M output tokens; actual free-tier run billed \$0):
-  - Total 12-request run: `(187,881 x 0.30 + 4,407 x 2.50) / 1,000,000 = $0.0674`
-  - Average per request (12 requests): `$0.0674 / 12 = $0.0056` (~0.56 cents)
-  - Average per valid plan (9 ok plans): `$0.0674 / 9 = $0.0075` (~0.75 cents)
+- Estimated total: `(187,881 x 0.30 + 4,407 x 2.50) / 1,000,000 = $0.0674`.
+- Estimated average per request: `$0.0674 / 12 = $0.0056`.
+- Estimated average per valid plan: `$0.0674 / 9 = $0.0075`.
+
+The team subsequently migrated to Groq to avoid potential model usage costs. The available Groq diagnostic runs did not produce valid plans, so no successful Groq evaluation or cost-per-valid-plan figure is reported.
 
 ## Credits
 

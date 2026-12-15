@@ -77,9 +77,13 @@ export class GroqModel implements Model {
     };
 
     // GPT-OSS models do not use reasoning_format.
-    // Qwen uses its default reasoning configuration.
-    if (this.name !== "qwen/qwen3.8-27b" && !this.name.startsWith("openai/gpt-oss-")) {
+    // Qwen requires an explicit reasoning format for structured/tool workflows.
+    if (!this.name.startsWith("openai/gpt-oss-")) {
       requestBody.reasoning_format = "hidden";
+    }
+
+    if (this.name === "qwen/qwen3.8-27b") {
+      requestBody.reasoning_effort = "none";
     }
 
     for (let attempt = 0; ; attempt++) {

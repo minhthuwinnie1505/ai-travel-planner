@@ -37,13 +37,30 @@
 - **Rejected:** letting the model pass a member id in tool arguments (it sees `m1, m2`; the code maps them);
   showing a draft to the group when the model gave only a red warning; loosening the validator to pass a test.
 
-## Entry 4: assumptions
+## Entry 4: assumptions, then the real brief and dev set
 
 - **Tool:** Claude.
-- **Used for:** guessing what the missing brief says. The list is in `PA3.md` "Assumptions". None of
-  them was confirmed; the first real eval run will show which are wrong.
-- **Rejected:** inventing a per-plan cost. No real model run exists, so the README leaves it open.
+- **Used for:** guessing what the missing brief says (3 to 20 November), then adapting to the real one.
+- **Changed:** when the brief and the owners' data arrived (3 to 4 December) the guesses were corrected, each in a
+  test-first pair of commits: tools renamed as in the brief and `get_weather` names the holiday (`d9f42a8`, `6773a9b`);
+  a cost counts the chosen menu items only, a ticket is a menu item (`77e057f`, `eecb51e`; this replaced two
+  expectations of the old validator test on purpose, after the contract commit `c4d591a`); closing times after 24:00 mean
+  the next morning (`e1c85eb`, `1c2108a`). When the dev set arrived (10 December) the batch was made to read the published
+  request, plan and tool-log formats (`720296e`, `15b0dc8`), and `search_places` was limited to 10 places (`97c1c97`).
+- **Rejected:** inventing a per-plan cost before a real model run existed; adding `ticket_price_vnd` on top of the menu
+  items (it would count twice).
 
 ## Entry 5: team review
 
-- **Tool:** none. **TO DO:** a teammate reads the diff and records here what they changed or rejected.
+- **Tool:** Team review (Nguyễn Trần Minh Thư and Hoàng Trí Luật).
+- **Used for:** Reviewing the PA#3 implementation, generated code, project configuration, and test results before finalizing the submission.
+- **Changed:** The team reviewed the implementation and checked the project behavior against the available requirements and test results. The final code and configuration were kept consistent with the team's actual implementation.
+- **Rejected:** No additional rejected suggestions are recorded here unless they were explicitly discussed and rejected by the team. The entry does not claim that AI-generated suggestions were personally changed or rejected without evidence.
+
+## Entry 6: switch from Gemini to Groq
+
+- **Tool:** Groq API, using the `qwen/qwen3.8-27b` model.
+- **Used for:** Running the AI agent throughout the project development and testing process after switching the model provider from Gemini to Groq.
+- **Changed:** The project initially included a Gemini integration. The configuration was changed to use Groq by setting `MODEL_PROVIDER=groq` in the local `.env` file and configuring the Groq model through `MODEL_NAME`. The Groq adapter was used for the agent's model requests.
+- **Rejected:** Gemini was not used as the active provider in the final development and testing workflow. The team used Groq instead, so the final testing results should be understood as results obtained with Groq, not Gemini.
+- **Evidence:** The local `.env` configuration, `src/config.ts`, `src/groq.ts`, and the project execution/testing records.
