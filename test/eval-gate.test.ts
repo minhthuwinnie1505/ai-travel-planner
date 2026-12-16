@@ -66,7 +66,9 @@ describe("the eval gate workflow", () => {
 
 describe("the published files", () => {
   it("match their recorded hashes (eval.mjs, dev set, shared data)", () => {
-    const out = execFileSync("sha256sum", ["-c", "travel-eval/PUBLISHED.sha256"], { encoding: "utf8" });
+    const out = execFileSync("sha256sum", ["-c", "travel-eval/PUBLISHED.sha256"], {
+      encoding: "utf8",
+    });
     expect(out).not.toMatch(/FAILED/);
   });
 });
