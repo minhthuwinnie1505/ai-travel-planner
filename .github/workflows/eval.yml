@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      MODEL_PROVIDER: ${{ secrets.MODEL_PROVIDER || vars.MODEL_PROVIDER || 'groq' }}
-      MODEL_NAME: ${{ secrets.MODEL_NAME || vars.MODEL_NAME || 'qwen/qwen3.8-27b' }}
+      MODEL_PROVIDER: ${{ secrets.MODEL_PROVIDER || vars.MODEL_PROVIDER || 'gemini' }}
+      MODEL_NAME: ${{ secrets.MODEL_NAME || vars.MODEL_NAME || 'gemini-3.5-flash-lite' }}
       WEATHER_SOURCE: file
     steps:
       - uses: actions/checkout@v4
