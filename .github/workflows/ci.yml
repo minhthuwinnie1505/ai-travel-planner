@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ["pa2"]
+    tags: ["pa2", "pa4"]
 
 # The commands below are exactly the ones in README.md.
 jobs:
