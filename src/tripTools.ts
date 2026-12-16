@@ -12,6 +12,7 @@ import {
   tripStopsSchema,
   validateTrip,
   type TripRequest,
+  type TripStop,
 } from "./trip.js";
 
 /**
@@ -24,6 +25,8 @@ export interface TripToolContext {
   places: Place[];
   forecast: Forecast | null;
   holidays: Holiday[];
+  /** Best valid-shaped stops without budget violations passed to validate_plan, used if a limit hits. */
+  bestValidated?: { stops: TripStop[]; violationCount: number };
 }
 
 const MAX_RESULTS = 10;
@@ -180,6 +183,16 @@ export function createTripTools(ctx: TripToolContext): ToolSet {
       schema: z.object({ stops: tripStopsSchema }).strict(),
       run: ({ stops }) => {
         const found = validateTrip(stops, { places, req, forecast: ctx.forecast });
+        const hasBudgetViolation = found.some(
+          (v) => v.code === "OVER_AMOUNT" || v.code === "OVER_CAP" || v.code === "OVER_TOTAL",
+        );
+        if (
+          stops.length > 0 &&
+          !hasBudgetViolation &&
+          (!ctx.bestValidated || found.length < ctx.bestValidated.violationCount)
+        ) {
+          ctx.bestValidated = { stops, violationCount: found.length };
+        }
         return {
           ok: found.length === 0,
           violations: found.map((v) => ({

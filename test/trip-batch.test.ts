@@ -211,6 +211,56 @@ describe("runBatch, when things go wrong", () => {
     expect(jsonl(join(s.outDir, "tool-log.jsonl"))).toHaveLength(12);
   });
 
+  it("recovers the best validate_plan draft when tool calls run out without a final answer", async () => {
+    const s = setup([reqLine()]);
+    let turn = 0;
+    const out = await run(s.requestsFile, s.outDir, () => ({
+      name: "fallback-draft",
+      next: async () => {
+        turn++;
+        if (turn === 1) {
+          return { step: { kind: "tool", name: "validate_plan", args: { stops: closedMonday } } };
+        }
+        return { step: { kind: "tool", name: "get_profile", args: { member: "u1" } } };
+      },
+    }));
+    expect(out).toMatchObject({ requests: 1, failed: 0, withWarning: 1 });
+    const plans = jsonl(join(s.outDir, "plans.jsonl"));
+    expect(plans).toHaveLength(1);
+    expect(plans[0]?.stops).toEqual(closedMonday);
+    const [d] = jsonl(join(s.outDir, "details.jsonl"));
+    expect(d?.warning?.limit).toBe("tool_calls");
+    expect(d?.violations.map((v: { code: string }) => v.code)).toContain("CLOSED");
+  });
+
+  it("never recovers a validate_plan draft that violates OVER_CAP", async () => {
+    const overBudgetStop: TripStop[] = [
+      {
+        date: "2026-12-14",
+        place: "p065",
+        start: "12:00",
+        end: "13:30",
+        items: [{ item: "p065-m2" }],
+      },
+    ];
+    const s = setup([reqLine()]);
+    let turn = 0;
+    const out = await run(s.requestsFile, s.outDir, () => ({
+      name: "reject-over-cap-fallback",
+      next: async () => {
+        turn++;
+        if (turn === 1) {
+          return {
+            step: { kind: "tool", name: "validate_plan", args: { stops: overBudgetStop } },
+          };
+        }
+        return { step: { kind: "tool", name: "get_profile", args: { member: "u1" } } };
+      },
+    }));
+    expect(out.failed).toBe(1);
+    expect(readFileSync(join(s.outDir, "plans.jsonl"), "utf8")).toBe("");
+  });
+
   it("an older request shape is still run by the older path", async () => {
     // the published files have `budget`; a file without it is not run in published mode
     const s = setup([

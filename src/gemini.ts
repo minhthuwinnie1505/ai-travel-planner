@@ -2,6 +2,15 @@ import type { Message, Model, ModelReply } from "./agent.js";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 const RETRY_DELAYS_MS = [1500, 3000];
+const MAX_429_WAIT_MS = 45_000;
+
+interface GeminiErrorData {
+  error?: {
+    message?: string;
+    status?: string;
+    details?: { retryDelay?: unknown }[];
+  };
+}
 
 interface Content {
   role: "user" | "model";
@@ -37,18 +46,21 @@ export class GeminiModel implements Model {
   private readonly apiKey: string;
   private readonly fetchImpl: typeof fetch;
   private readonly retryDelaysMs: number[];
+  private readonly max429WaitMs: number;
 
   constructor(opts: {
     apiKey: string;
     model?: string;
     fetchImpl?: typeof fetch;
     retryDelaysMs?: number[];
+    max429WaitMs?: number;
   }) {
     if (!opts.apiKey) throw new Error("GeminiModel needs an API key.");
     this.apiKey = opts.apiKey;
     this.name = opts.model ?? "gemini-2.5-flash";
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.retryDelaysMs = opts.retryDelaysMs ?? RETRY_DELAYS_MS;
+    this.max429WaitMs = opts.max429WaitMs ?? MAX_429_WAIT_MS;
   }
 
   async next(messages: Message[], signal: AbortSignal): Promise<ModelReply> {
@@ -80,13 +92,14 @@ export class GeminiModel implements Model {
       pushTurn(m.role === "assistant" ? "model" : "user", m.content);
     }
 
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents,
-      generationConfig: { responseMimeType: "application/json", temperature: 0 },
-    });
+    for (let httpRetries = 0, emptyRetries = 0; ;) {
+      const temperature = emptyRetries === 0 ? 0 : Math.min(0.4, emptyRetries * 0.2);
+      const body = JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents,
+        generationConfig: { responseMimeType: "application/json", temperature },
+      });
 
-    for (let attempt = 0; ; attempt++) {
       const res = await this.fetchImpl(`${ENDPOINT}/${this.name}:generateContent`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
@@ -104,6 +117,24 @@ export class GeminiModel implements Model {
             ?.filter((p) => !p.thought)
             .map((p) => p.text ?? "")
             .join("") ?? "";
+        const rawOutputTokens = data.usageMetadata?.candidatesTokenCount;
+        const trimmed = text.trim();
+        const isEmptyOrGlitch =
+          trimmed.length === 0 ||
+          (trimmed.length <= 4 && !trimmed.includes("{") && !trimmed.includes("[")) ||
+          (rawOutputTokens !== undefined &&
+            rawOutputTokens <= 2 &&
+            !trimmed.includes("{") &&
+            !trimmed.includes("["));
+        if (isEmptyOrGlitch && emptyRetries < this.retryDelaysMs.length) {
+          const nextTemp = Math.min(0.4, (emptyRetries + 1) * 0.2);
+          console.warn(
+            `[Gemini] Empty or truncated output (${rawOutputTokens ?? 0} tokens); retrying with temperature ${nextTemp}.`,
+          );
+          await wait(Math.min(this.retryDelaysMs[emptyRetries]!, 500), signal);
+          emptyRetries++;
+          continue;
+        }
         return {
           step: parseStep(text),
           usage: {
@@ -115,11 +146,10 @@ export class GeminiModel implements Model {
 
       // Log only safe HTTP metadata; never log the response body or API key.
       let errorMessage = "Unknown error";
+      let errorData: GeminiErrorData | null = null;
 
       try {
-        const errorData = (await res.json()) as {
-          error?: { message?: string; status?: string };
-        };
+        errorData = (await res.json()) as GeminiErrorData;
 
         errorMessage = errorData.error?.message ?? errorMessage;
 
@@ -128,14 +158,57 @@ export class GeminiModel implements Model {
         console.error(`[Gemini] HTTP ${res.status} ${res.statusText}`);
       }
 
-      if (res.status === 503 && attempt < this.retryDelaysMs.length) {
-        await wait(this.retryDelaysMs[attempt]!, signal);
+      if (res.status === 503 && httpRetries < this.retryDelaysMs.length) {
+        await wait(this.retryDelaysMs[httpRetries]!, signal);
+        httpRetries++;
         continue;
+      }
+
+      if (res.status === 429 && httpRetries < this.retryDelaysMs.length) {
+        const isDaily = /per.?day|daily|limit:\s*0\b/i.test(errorMessage);
+        if (!isDaily) {
+          const delayMs = parseRetryDelayMs(res, errorData);
+          if (delayMs !== null && delayMs <= this.max429WaitMs) {
+            console.warn(`[Gemini] HTTP 429 (per-minute); retrying in ${delayMs}ms.`);
+            await wait(delayMs, signal);
+            httpRetries++;
+            continue;
+          }
+        }
       }
 
       throw new Error(`Gemini request failed with status ${res.status}`);
     }
   }
+}
+
+function parseRetryDelayMs(res: Response, errorData: GeminiErrorData | null): number | null {
+  const header = res.headers.get("retry-after");
+  if (header && /^\d+(?:\.\d+)?$/.test(header.trim())) {
+    const seconds = Number(header.trim());
+    return seconds === 0 ? 0 : Math.ceil(seconds * 1000) + 500;
+  }
+
+  for (const detail of errorData?.error?.details ?? []) {
+    if (typeof detail?.retryDelay === "string") {
+      const m = /^(\d+(?:\.\d+)?)s$/i.exec(detail.retryDelay.trim());
+      if (m) {
+        const seconds = Number(m[1]!);
+        return seconds === 0 ? 0 : Math.ceil(seconds * 1000) + 500;
+      }
+    }
+  }
+
+  const msg = errorData?.error?.message;
+  if (typeof msg === "string") {
+    const m = /retry in\s+(\d+(?:\.\d+)?)s/i.exec(msg);
+    if (m) {
+      const seconds = Number(m[1]!);
+      return seconds === 0 ? 0 : Math.ceil(seconds * 1000) + 500;
+    }
+  }
+
+  return null;
 }
 
 /** Anything that is not a well-formed tool call is handed on as a final answer; the schema then refuses it. */
