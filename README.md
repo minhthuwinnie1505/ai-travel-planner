@@ -22,21 +22,28 @@ cp .env.example .env
 
 Open `.env` and configure the model provider.
 
-#### Groq API configuration (recommended)
+#### Gemini API configuration (used by CI and the PA#4 marking run)
 
-1. Visit [Groq Console](https://console.groq.com/keys).
+1. Visit [Google AI Studio](https://aistudio.google.com/apikey).
 2. Sign in and create an API key.
 3. Copy the API key into your local `.env` file.
 
 Example configuration:
 
 ```env
-MODEL_PROVIDER=groq
-MODEL_NAME=qwen/qwen3.8-27b
-MODEL_API_KEY=your_groq_api_key
+MODEL_PROVIDER=gemini
+MODEL_NAME=gemini-3.5-flash-lite
+MODEL_API_KEY=your_gemini_api_key
 ```
 
-Replace `your_groq_api_key` with your own API key.
+Replace `your_gemini_api_key` with your own API key.
+
+#### Groq API configuration (alternative)
+
+The Groq adapter is still supported (`MODEL_PROVIDER=groq`, `MODEL_NAME=qwen/qwen3.8-27b`, key from
+[Groq Console](https://console.groq.com/keys)). On the free plan it hit per-minute and daily token limits
+in the PA#4 CI run (`.github/workflows/eval.yml`, run 49686313346: 1 of 12 dev requests and 0 of 14 own
+requests produced a plan, with HTTP 429 in the log), so CI and the marking run use Gemini.
 
 **Important:**
 
