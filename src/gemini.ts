@@ -2,7 +2,7 @@ import type { Message, Model, ModelReply } from "./agent.js";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 const RETRY_DELAYS_MS = [1500, 3000];
-const MAX_429_WAIT_MS = 45_000;
+const MAX_429_WAIT_MS = 65_000;
 
 interface GeminiErrorData {
   error?: {
