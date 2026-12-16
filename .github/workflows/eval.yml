@@ -1,0 +1,87 @@
+name: Eval gate
+
+# PA#4 criterion 1. The real model runs the agent inside this job, then the published eval.mjs scores
+# what the agent wrote. A bar that is missed gives a non-zero exit code and the job fails; nothing here
+# can turn that into a pass. Make the job "eval" a required check on main (see PA4.md).
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["pa4"]
+  workflow_dispatch:
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODEL_PROVIDER: ${{ secrets.MODEL_PROVIDER || vars.MODEL_PROVIDER || 'groq' }}
+      MODEL_NAME: ${{ secrets.MODEL_NAME || vars.MODEL_NAME || 'qwen/qwen3.8-27b' }}
+      WEATHER_SOURCE: file
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+
+      - name: The published files are untouched
+        run: sha256sum -c travel-eval/PUBLISHED.sha256
+
+      - name: Own weather (published dev-set weather with rainy hours) in a copy of the data
+        run: |
+          mkdir -p out
+          cp -r data/shared out/data-own
+          cp travel-eval/own/weather-rain.json out/data-own/weather.json
+
+      - name: Agent on the dev set (real model)
+        env:
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+          OUT: out/dev
+        run: npm run agent -- --data data/shared --requests travel-eval/dev-set/requests.jsonl --out $OUT
+
+      - name: Eval of the dev set
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          OUT: out/dev
+        run: |
+          node travel-eval/eval.mjs --data data/shared --requests travel-eval/dev-set/requests.jsonl --plans $OUT/plans.jsonl --tools $OUT/tool-log.jsonl --json $OUT/eval.json | tee $OUT/eval-report.txt
+
+      - name: Agent on our own requests (real model)
+        if: ${{ !cancelled() }}
+        env:
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+          OUT: out/own
+        run: npm run agent -- --data out/data-own --requests travel-eval/own/requests.jsonl --out $OUT
+
+      - name: Eval of our own requests
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          OUT: out/own
+        run: |
+          node travel-eval/eval.mjs --data out/data-own --requests travel-eval/own/requests.jsonl --plans $OUT/plans.jsonl --tools $OUT/tool-log.jsonl --json $OUT/eval.json | tee $OUT/eval-report.txt
+
+      - name: Report in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          for s in dev own; do
+            echo "## eval: $s" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            if [ -f out/$s/eval-report.txt ]; then tail -n 14 out/$s/eval-report.txt >> "$GITHUB_STEP_SUMMARY"; fi
+            if [ -f out/$s/summary.json ]; then cat out/$s/summary.json >> "$GITHUB_STEP_SUMMARY"; fi
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Keep the run files
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-run-${{ github.sha }}
+          path: |
+            out/dev
+            out/own

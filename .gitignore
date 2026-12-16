@@ -26,3 +26,7 @@ tatus --short
 video.mp4
 runs/test-groq-*/
 runs/test-groq/
+
+# The team's own eval requests and weather are tracked (the rule above ignores run output).
+!travel-eval/own/
+!travel-eval/own/*.jsonl
