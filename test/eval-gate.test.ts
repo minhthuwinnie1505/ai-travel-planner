@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -66,9 +66,16 @@ describe("the eval gate workflow", () => {
 
 describe("the published files", () => {
   it("match their recorded hashes (eval.mjs, dev set, shared data)", () => {
-    const out = execFileSync("sha256sum", ["-c", "travel-eval/PUBLISHED.sha256"], {
-      encoding: "utf8",
-    });
-    expect(out).not.toMatch(/FAILED/);
+    const manifest = readFileSync("travel-eval/PUBLISHED.sha256", "utf8")
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "");
+    expect(manifest.length).toBeGreaterThan(0);
+    for (const line of manifest) {
+      const m = /^([0-9a-f]{64})\s+(.+)$/.exec(line.trim());
+      expect(m, `bad sha256 line: ${line}`).not.toBeNull();
+      const [, expected, filePath] = m!;
+      const actual = createHash("sha256").update(readFileSync(filePath!)).digest("hex");
+      expect(actual, filePath).toBe(expected);
+    }
   });
 });

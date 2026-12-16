@@ -212,6 +212,109 @@ describe("GeminiModel", () => {
     expect(calls).toBe(2);
     expect(r.step).toEqual({ kind: "final", output: { ok: true } });
   });
+
+  it("retries HTTP 429 responses when a short per-minute retry delay is present", async () => {
+    let calls = 0;
+    const f = fakeFetch(() => {
+      calls++;
+      if (calls === 1) {
+        return {
+          status: 429,
+          headers: { "retry-after": "0" },
+          body: {
+            error: {
+              message: "Rate limit exceeded. Please retry in 0.01s.",
+              details: [
+                {
+                  "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                  retryDelay: "0.01s",
+                },
+              ],
+            },
+          },
+        };
+      }
+      return { body: geminiBody('{"action":"final","output":{"ok":true}}') };
+    });
+    const r = await new GeminiModel({
+      apiKey: SECRET,
+      fetchImpl: f.impl,
+      max429WaitMs: 5_000,
+    }).next(messages, new AbortController().signal);
+    expect(calls).toBe(2);
+    expect(r.step).toEqual({ kind: "final", output: { ok: true } });
+  });
+
+  it("fails immediately on HTTP 429 when daily quota is exhausted or wait exceeds max429WaitMs", async () => {
+    let calls = 0;
+    const f = fakeFetch(() => {
+      calls++;
+      return {
+        status: 429,
+        body: {
+          error: {
+            message: "Quota exceeded for GenerateRequestsPerDay, limit: 0. Please retry in 1s.",
+          },
+        },
+      };
+    });
+    await expect(
+      new GeminiModel({
+        apiKey: SECRET,
+        fetchImpl: f.impl,
+        max429WaitMs: 5_000,
+      }).next(messages, new AbortController().signal),
+    ).rejects.toThrow(/429/);
+    expect(calls).toBe(1);
+  });
+
+  it("retries when Gemini returns empty output and bumps temperature", async () => {
+    let calls = 0;
+    const f = fakeFetch(() => {
+      calls++;
+      if (calls === 1) {
+        return {
+          body: {
+            candidates: [{ content: { parts: [] } }],
+            usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 0 },
+          },
+        };
+      }
+      return { body: geminiBody('{"action":"final","output":{"ok":true}}') };
+    });
+    const r = await new GeminiModel({
+      apiKey: SECRET,
+      fetchImpl: f.impl,
+      retryDelaysMs: [0],
+    }).next(messages, new AbortController().signal);
+    expect(calls).toBe(2);
+    expect(JSON.parse(String(f.calls[0]!.init.body)).generationConfig.temperature).toBe(0);
+    expect(JSON.parse(String(f.calls[1]!.init.body)).generationConfig.temperature).toBe(0.2);
+    expect(r.step).toEqual({ kind: "final", output: { ok: true } });
+  });
+
+  it("retries when Gemini returns a 1-token non-JSON glitch", async () => {
+    let calls = 0;
+    const f = fakeFetch(() => {
+      calls++;
+      if (calls === 1) {
+        return {
+          body: {
+            candidates: [{ content: { parts: [{ text: "è¤¶" }] } }],
+            usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 1 },
+          },
+        };
+      }
+      return { body: geminiBody('{"action":"final","output":{"ok":true}}') };
+    });
+    const r = await new GeminiModel({
+      apiKey: SECRET,
+      fetchImpl: f.impl,
+      retryDelaysMs: [0],
+    }).next(messages, new AbortController().signal);
+    expect(calls).toBe(2);
+    expect(r.step).toEqual({ kind: "final", output: { ok: true } });
+  });
 });
 
 describe("GroqModel", () => {
