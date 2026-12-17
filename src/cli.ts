@@ -81,6 +81,8 @@ export interface BatchOptions {
   requestsFile: string;
   outDir: string;
   modelFactory: () => Model;
+  /** Target spacing in ms per model call between consecutive requests (0 disables pacing). */
+  paceMsPerCall?: number;
 }
 
 /** True when every line has `budget`: the published format of travel-eval/README.md. */
@@ -127,9 +129,16 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
   let ok = 0;
   let withWarning = 0;
   let failed = 0;
+  const paceMsPerCall = opts.paceMsPerCall ?? 0;
+  let totalModelCalls = 0;
   const started = Date.now();
 
-  for (const req of requests) {
+  for (let idx = 0; idx < requests.length; idx++) {
+    const req = requests[idx]!;
+    if (paceMsPerCall > 0 && idx > 0) {
+      const delay = totalModelCalls * paceMsPerCall - (Date.now() - started);
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    }
     const model = opts.modelFactory();
     modelName = model.name;
     const ctx = { req, places: dataset.places, forecast, holidays };
@@ -197,6 +206,15 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
         usage: res.usage,
       }),
     );
+    totalModelCalls += res.modelCalls;
+  }
+
+  if (paceMsPerCall > 0 && requests.length > 0) {
+    const tail = Math.min(
+      20_000,
+      Math.max(0, totalModelCalls * paceMsPerCall - (Date.now() - started)),
+    );
+    if (tail > 0) await new Promise((resolve) => setTimeout(resolve, tail));
   }
 
   const text = (rows: string[]) => (rows.length > 0 ? `${rows.join("\n")}\n` : "");
@@ -425,12 +443,21 @@ export async function main(argv: string[], io: Io): Promise<number> {
     );
     return 2;
   }
+  const provider = (io.env.MODEL_PROVIDER ?? "gemini").trim().toLowerCase();
+  const paceEnv = io.env.BATCH_PACE_MS_PER_CALL;
+  const paceMsPerCall =
+    paceEnv !== undefined && /^\d+$/.test(paceEnv.trim())
+      ? Number(paceEnv.trim())
+      : provider === "gemini"
+        ? 5_500
+        : 0;
   try {
     const summary = await runBatch({
       dataDir: data as string,
       requestsFile: requests as string,
       outDir: out as string,
       modelFactory,
+      paceMsPerCall,
     });
     io.log(JSON.stringify(summary, null, 2));
     return summary.failed > 0 ? 1 : 0;
