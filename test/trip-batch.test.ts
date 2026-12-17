@@ -261,6 +261,28 @@ describe("runBatch, when things go wrong", () => {
     expect(readFileSync(join(s.outDir, "plans.jsonl"), "utf8")).toBe("");
   });
 
+  it("paces consecutive requests when paceMsPerCall is configured", async () => {
+    const validStop: TripStop[] = [
+      {
+        date: "2026-12-14",
+        place: "p001",
+        start: "09:00",
+        end: "10:00",
+        items: [{ item: "p001-m3" }],
+      },
+    ];
+    const s = setup([reqLine({ id: "p1" }), reqLine({ id: "p2" })]);
+    const out = await runBatch({
+      dataDir: "data/shared",
+      requestsFile: s.requestsFile,
+      outDir: s.outDir,
+      modelFactory: () => new ScriptedModel(() => validStop),
+      paceMsPerCall: 20,
+    });
+    expect(out.ok).toBe(2);
+    expect(out.seconds).toBeGreaterThanOrEqual(0.04);
+  });
+
   it("an older request shape is still run by the older path", async () => {
     // the published files have `budget`; a file without it is not run in published mode
     const s = setup([
