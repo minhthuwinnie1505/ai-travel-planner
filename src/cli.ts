@@ -209,6 +209,14 @@ async function runTripBatch(opts: BatchOptions, lines: string[]): Promise<BatchS
     totalModelCalls += res.modelCalls;
   }
 
+  if (paceMsPerCall > 0 && requests.length > 0) {
+    const tail = Math.min(
+      20_000,
+      Math.max(0, totalModelCalls * paceMsPerCall - (Date.now() - started)),
+    );
+    if (tail > 0) await new Promise((resolve) => setTimeout(resolve, tail));
+  }
+
   const text = (rows: string[]) => (rows.length > 0 ? `${rows.join("\n")}\n` : "");
   writeFileSync(join(opts.outDir, "plans.jsonl"), text(plansOut));
   writeFileSync(join(opts.outDir, "tool-log.jsonl"), text(logOut));
@@ -441,7 +449,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     paceEnv !== undefined && /^\d+$/.test(paceEnv.trim())
       ? Number(paceEnv.trim())
       : provider === "gemini"
-        ? 4_800
+        ? 5_500
         : 0;
   try {
     const summary = await runBatch({
