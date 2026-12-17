@@ -1,7 +1,7 @@
 import type { Message, Model, ModelReply } from "./agent.js";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
-const RETRY_DELAYS_MS = [1500, 3000];
+const RETRY_DELAYS_MS = [1500, 3000, 5000];
 const MAX_429_WAIT_MS = 65_000;
 
 interface GeminiErrorData {
@@ -183,32 +183,31 @@ export class GeminiModel implements Model {
 }
 
 function parseRetryDelayMs(res: Response, errorData: GeminiErrorData | null): number | null {
+  const candidates: number[] = [];
+
   const header = res.headers.get("retry-after");
   if (header && /^\d+(?:\.\d+)?$/.test(header.trim())) {
-    const seconds = Number(header.trim());
-    return seconds === 0 ? 0 : Math.ceil(seconds * 1000) + 500;
+    candidates.push(Number(header.trim()));
   }
 
   for (const detail of errorData?.error?.details ?? []) {
     if (typeof detail?.retryDelay === "string") {
       const m = /^(\d+(?:\.\d+)?)s$/i.exec(detail.retryDelay.trim());
-      if (m) {
-        const seconds = Number(m[1]!);
-        return seconds === 0 ? 0 : Math.ceil(seconds * 1000) + 500;
-      }
+      if (m) candidates.push(Number(m[1]!));
     }
   }
 
   const msg = errorData?.error?.message;
   if (typeof msg === "string") {
     const m = /retry in\s+(\d+(?:\.\d+)?)s/i.exec(msg);
-    if (m) {
-      const seconds = Number(m[1]!);
-      return seconds === 0 ? 0 : Math.ceil(seconds * 1000) + 500;
-    }
+    if (m) candidates.push(Number(m[1]!));
   }
 
-  return null;
+  if (candidates.length === 0) return null;
+  const seconds = Math.max(...candidates);
+  if (seconds === 0) return 0;
+  if (seconds <= 0.05) return Math.ceil(seconds * 1000);
+  return Math.ceil(seconds * 1000) + 2000;
 }
 
 /** Anything that is not a well-formed tool call is handed on as a final answer; the schema then refuses it. */

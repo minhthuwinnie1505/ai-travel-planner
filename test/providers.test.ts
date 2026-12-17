@@ -315,6 +315,35 @@ describe("GeminiModel", () => {
     expect(calls).toBe(2);
     expect(r.step).toEqual({ kind: "final", output: { ok: true } });
   });
+
+  it("prefers fractional message delay with a 2s buffer over truncated RetryInfo seconds", async () => {
+    let calls = 0;
+    const f = fakeFetch(() => {
+      calls++;
+      return {
+        status: 429,
+        body: {
+          error: {
+            message: "Rate limit exceeded on Free Tier. Please retry in 11.8s.",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                retryDelay: "11s",
+              },
+            ],
+          },
+        },
+      };
+    });
+    await expect(
+      new GeminiModel({
+        apiKey: SECRET,
+        fetchImpl: f.impl,
+        max429WaitMs: 13_000,
+      }).next(messages, new AbortController().signal),
+    ).rejects.toThrow(/429/);
+    expect(calls).toBe(1);
+  });
 });
 
 describe("GroqModel", () => {
