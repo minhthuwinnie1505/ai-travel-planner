@@ -1,7 +1,7 @@
 import { computeCost } from "./cost.js";
 import type { Forecast, Place } from "./data.js";
 import type { Stop } from "./schedule.js";
-import { isOpenDuring, toMin, weekdayOf } from "./search.js";
+import { isCandidate, isOpenDuring, toMin, weekdayOf } from "./search.js";
 import { travelMinutes } from "./travel.js";
 
 export type Rule = "V1" | "V2" | "V3" | "V4" | "V5";
@@ -44,6 +44,15 @@ export function validateSchedule(stops: Stop[], ctx: ValidationContext): Violati
         rule: "V1",
         code: "unknown_place",
         message: `Stop ${i + 1}: place ${s.placeId} does not exist.`,
+        stopIndex: i,
+      });
+      return;
+    }
+    if (!isCandidate(place)) {
+      v1.push({
+        rule: "V1",
+        code: "not_candidate",
+        message: `Stop ${i + 1}: place ${place.name} is missing opening hours, ticket price, or menu.`,
         stopIndex: i,
       });
       return;

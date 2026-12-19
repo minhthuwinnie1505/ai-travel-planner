@@ -42,7 +42,7 @@ export function buildToolContext(
     weather: deps.weather,
     holidays: deps.holidays,
     // Names and emails must never reach a model, not even inside an interest someone typed.
-    redactTerms: users.flatMap((u) => (u ? [u.name, u.email] : [])),
+    redactTerms: [...store.users.values()].flatMap((u) => [u.name, u.email]),
     seenPlaceIds: new Set(),
   };
 }
@@ -62,17 +62,31 @@ async function runModel<T>(
       "No model is configured.",
     );
   }
+  if (store.activeAgentUsers.has(ctx.userId)) {
+    throw new ProblemError(
+      429,
+      "rate-limit-exceeded",
+      "Too many concurrent requests",
+      "Another AI planning request is already running for your account. Wait for it to finish.",
+    );
+  }
   const model = deps.model();
   const startedAt = new Date().toISOString();
-  const result = await runAgent({
-    model,
-    tools: createTools(ctx),
-    task,
-    limits: deps.limits,
-    clock: deps.clock,
-  });
+  store.activeAgentUsers.add(ctx.userId);
+  let result: AgentResult<T>;
+  try {
+    result = await runAgent({
+      model,
+      tools: createTools(ctx),
+      task,
+      limits: deps.limits,
+      clock: deps.clock,
+    });
+  } finally {
+    store.activeAgentUsers.delete(ctx.userId);
+  }
   const runId = store.nextId("run");
-  store.runs.push({
+  store.recordRun({
     id: runId,
     kind,
     groupId: ctx.groupId,
@@ -250,12 +264,12 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
   return async (req: Request, res: Response): Promise<void> => {
     const userId = userOf(req);
     const proposal = ownProposal(store, String(req.params.id), userId);
-    if (proposal.status === "confirmed") {
+    if (proposal.status === "confirmed" || proposal.status === "confirming") {
       throw new ProblemError(
         409,
         "proposal-already-confirmed",
         "Proposal already confirmed",
-        "The places of this proposal were already confirmed.",
+        "The places of this proposal are already confirmed or currently being scheduled.",
       );
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -274,8 +288,17 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
     const ctx = buildToolContext(store, deps, group, userId, proposal.date);
     const confirmed = { shortlist: proposal.placeIds, pinned, removed };
     const task = scheduleTask(ctx, request, confirmed, await forecastOf(deps));
-    const { result } = await runModel(store, deps, "schedule", ctx, task);
+    proposal.status = "confirming";
+    let result: AgentResult<Stop[]>;
+    try {
+      const run = await runModel(store, deps, "schedule", ctx, task);
+      result = run.result;
+    } catch (err) {
+      proposal.status = "awaiting_place_confirmation";
+      throw err;
+    }
     if (result.draft === null) {
+      proposal.status = "awaiting_place_confirmation";
       throw new ProblemError(
         502,
         "agent-failed",
@@ -308,9 +331,14 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
 /** A draft is visible to its owner only; a saved plan to every member of its group. Otherwise 404. */
 export function visiblePlan(store: Store, id: string, userId: string): Plan {
   const plan = store.plans.get(id);
+  const inGroup = Boolean(
+    plan?.groupId && store.groups.get(plan.groupId)?.memberIds.includes(userId),
+  );
   const visible =
     plan !== undefined &&
-    (plan.status === "saved" ? plan.memberIds.includes(userId) : plan.ownerId === userId);
+    (plan.status === "saved"
+      ? plan.memberIds.includes(userId) || inGroup
+      : plan.ownerId === userId);
   if (!plan || !visible) throw planNotFound(id);
   return plan;
 }
@@ -325,7 +353,16 @@ export function getPlanHandler(store: Store, deps: Deps, userOf: UserOf) {
 /** PUT /plans/:id/stops: the owner changes the draft. The answer carries a preview of the violations. */
 export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
   return async (req: Request, res: Response): Promise<void> => {
-    const plan = visiblePlan(store, String(req.params.id), userOf(req));
+    const userId = userOf(req);
+    const plan = visiblePlan(store, String(req.params.id), userId);
+    if (plan.ownerId !== userId) {
+      throw new ProblemError(
+        403,
+        "not-plan-owner",
+        "Only the plan owner can edit",
+        "Only the member who created this plan can edit it.",
+      );
+    }
     if (plan.status === "saved") {
       throw new ProblemError(
         409,

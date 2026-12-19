@@ -128,7 +128,7 @@ export function createTools(ctx: ToolContext): ToolSet {
         const p = candidate(a.placeId);
         if (!p) throw new Error(`No candidate place ${a.placeId}`);
         ctx.seenPlaceIds.add(p.id);
-        return { ...summary(p), hours: p.hours, menu: p.menu, description: p.description };
+        return { ...summary(p), hours: p.hours, menu: p.menu };
       },
     }),
 
@@ -271,8 +271,12 @@ export function createTools(ctx: ToolContext): ToolSet {
           date: ctx.date,
           forecast: await ctx.weather.getForecast(),
         });
+        const hasBudgetViolation = violations.some(
+          (v) => v.code === "over_member_cap" || v.code === "over_group_total",
+        );
         if (
           stops.length > 0 &&
+          !hasBudgetViolation &&
           (!ctx.bestValidated || violations.length < ctx.bestValidated.violationCount)
         ) {
           ctx.bestValidated = { stops, violationCount: violations.length };

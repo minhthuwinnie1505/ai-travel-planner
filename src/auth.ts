@@ -45,3 +45,15 @@ export function loginHandler(store: Store) {
     res.status(200).json({ token: store.createSession(user.id), userId: user.id });
   };
 }
+
+/** POST /auth/logout -> {ok: true}. Revokes the caller's bearer token on the server. */
+export function logoutHandler(store: Store, devAuth: boolean) {
+  return (req: Request, res: Response): void => {
+    authenticate(req, store, devAuth);
+    const auth = req.header("Authorization");
+    if (auth?.startsWith("Bearer ")) {
+      store.deleteSession(auth.slice(7).trim());
+    }
+    res.status(200).json({ ok: true });
+  };
+}

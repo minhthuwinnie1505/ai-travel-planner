@@ -157,7 +157,10 @@ function renderHeader() {
         "button",
         {
           type: "button",
-          onclick: () => {
+          onclick: async () => {
+            if (state.token) {
+              await api("POST", "/auth/logout").catch(() => {});
+            }
             state.token = null;
             state.userId = null;
             state.proposal = null;

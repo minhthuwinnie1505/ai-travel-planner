@@ -29,7 +29,7 @@ export interface Proposal {
   date: string;
   preferences: string[];
   placeIds: string[];
-  status: "awaiting_place_confirmation" | "confirmed";
+  status: "awaiting_place_confirmation" | "confirming" | "confirmed";
   planId?: string;
   warning: Warning | null;
   runId: string;
@@ -81,6 +81,8 @@ export interface RunRecord {
 }
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
+const MAX_RUNS = 100;
+const MAX_SESSIONS_BEFORE_PRUNE = 500;
 
 // Tests set NODE_ENV=test and use a cheap cost; the stored string carries its own cost, so a hash made
 // with one cost is always checked with that same cost.
@@ -111,6 +113,7 @@ export class Store {
   readonly plans = new Map<string, Plan>();
   readonly idempotency = new Map<string, IdempotencyRecord>();
   readonly runs: RunRecord[] = [];
+  readonly activeAgentUsers = new Set<string>();
   private counter = 0;
 
   nextId(prefix: string): string {
@@ -137,13 +140,32 @@ export class Store {
     });
   }
 
+  recordRun(run: RunRecord): void {
+    this.runs.push(run);
+    while (this.runs.length > MAX_RUNS) {
+      this.runs.shift();
+    }
+  }
+
   createSession(userId: string): string {
+    const now = Date.now();
+    if (this.sessions.size >= MAX_SESSIONS_BEFORE_PRUNE) {
+      for (const [tok, session] of this.sessions) {
+        if (session.expiresAt < now) {
+          this.sessions.delete(tok);
+        }
+      }
+    }
     const token = randomBytes(24).toString("base64url");
     this.sessions.set(token, {
       userId,
-      expiresAt: Date.now() + SESSION_MS,
+      expiresAt: now + SESSION_MS,
     });
     return token;
+  }
+
+  deleteSession(token: string): boolean {
+    return this.sessions.delete(token);
   }
 
   userOfToken(token: string): string | undefined {
