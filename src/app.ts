@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Clock, Limits, Model } from "./agent.js";
-import { authenticate, loginHandler } from "./auth.js";
+import { authenticate, loginHandler, logoutHandler } from "./auth.js";
 import { EMPTY_DATASET, type Dataset, type Holiday } from "./data.js";
 import {
   createGroupHandler,
@@ -79,6 +79,7 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   );
 
   app.post("/auth/login", wrap(loginHandler(store)));
+  app.post("/auth/logout", wrap(logoutHandler(store, deps.devAuth)));
   // Development-only endpoint for inspecting agent token usage.
   if (process.env.NODE_ENV !== "production") {
     app.get("/dev/runs", (_req, res) => {

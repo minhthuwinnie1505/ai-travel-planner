@@ -141,12 +141,8 @@ export class GroqModel implements Model {
         };
       }
 
-      // Read the provider error body for accurate diagnosis.
+      // Read the provider error body only to classify fixed limit kinds; never log the body itself.
       const errorBody = await res.text().catch(() => "");
-
-      if (res.status === 400) {
-        console.error(`[Groq] HTTP 400 details: ${errorBody}`);
-      }
 
       const kind = classifyLimit(res.status, errorBody);
 

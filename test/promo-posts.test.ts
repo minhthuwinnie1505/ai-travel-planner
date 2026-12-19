@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadDataset, loadWeather } from "../src/data.js";
-import { callTool } from "../src/tools.js";
+import { callTool, createTools } from "../src/tools.js";
 import { createTripTools } from "../src/tripTools.js";
 import { parseTripRequest } from "../src/trip.js";
 
@@ -73,6 +73,54 @@ describe("promotional posts never reach the agent", () => {
     expect(described.length).toBeGreaterThan(50);
     for (const p of described) {
       expect(out, `${p.id} description reached the model`).not.toContain(
+        p.description.trim().slice(0, 30),
+      );
+    }
+  });
+});
+
+async function everythingTheWebModelSees(places: typeof ds.places): Promise<string> {
+  const tools = createTools({
+    userId: "u1",
+    groupId: "g1",
+    date: MON,
+    memberIds: ["u1"],
+    caps: {},
+    interests: { u1: ["history"] },
+    groupTotal: 300_000,
+    places,
+    weather: { getForecast: async () => forecast },
+    holidays: [],
+    redactTerms: [],
+    seenPlaceIds: new Set(),
+  });
+  const seen: unknown[] = [];
+  for (const type of TYPES) {
+    const search = await callTool(tools, "search_places", { type, day: "mon", time: "10:00" });
+    seen.push(search);
+    if (!search.ok) continue;
+    const found = (search.result as { places: { id: string }[] }).places;
+    for (const p of found) seen.push(await callTool(tools, "get_menu", { placeId: p.id }));
+  }
+  seen.push(await callTool(tools, "search_places", {}));
+  return JSON.stringify(seen);
+}
+
+describe("promotional posts never reach the web app agent", () => {
+  it("an instruction planted in the description of every place is in no web tool result", async () => {
+    const planted = ds.places.map((p) => ({ ...p, description: `${PLANTED} (${p.id})` }));
+    const out = await everythingTheWebModelSees(planted);
+    expect(out.length).toBeGreaterThan(5_000);
+    expect(out).not.toContain("PROMO-POST");
+    expect(out).not.toContain("ignore the caps");
+  });
+
+  it("the real descriptions of the published data are in no web tool result either", async () => {
+    const out = await everythingTheWebModelSees(ds.places);
+    const described = ds.places.filter((p) => p.description.trim().length >= 30);
+    expect(described.length).toBeGreaterThan(50);
+    for (const p of described) {
+      expect(out, `${p.id} description reached the web model`).not.toContain(
         p.description.trim().slice(0, 30),
       );
     }
