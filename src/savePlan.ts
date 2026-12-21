@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
 import type { Deps } from "./app.js";
-import { validationContext } from "./plans.js";
+import { logValidator, validationContext } from "./plans.js";
 import { ProblemError } from "./problem.js";
 import type { Plan, Store } from "./store.js";
 import { validatePlan, validateSchedule, type Violation } from "./validator.js";
@@ -91,6 +91,7 @@ export function savePlanHandler(store: Store, deps: Deps, userOf: (req: Request)
     const isSaved = () => plan.status === "saved";
     if (!isSaved()) {
       const violations = await violationsOf(store, deps, plan);
+      logValidator(deps, plan, "save", violations);
       // Another Save may have finished while the forecast was being read: look again, then decide.
       if (!isSaved()) {
         if (violations.length > 0) {

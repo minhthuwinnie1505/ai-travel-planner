@@ -4,12 +4,13 @@ import type { Deps } from "./app.js";
 import { computeCost } from "./cost.js";
 import type { Forecast } from "./data.js";
 import { memberGroup } from "./groups.js";
+import { logEvent } from "./log.js";
 import { ProblemError } from "./problem.js";
 import { parseStops, type Stop } from "./schedule.js";
 import { weekdayOf } from "./search.js";
 import type { Group, Plan, Proposal, Store } from "./store.js";
 import { scheduleTask, shortlistTask, type AgentRequest } from "./tasks.js";
-import { createTools, type ToolContext } from "./tools.js";
+import { createTools, TOOL_NAMES, type ToolContext } from "./tools.js";
 import { validateSchedule, type Violation } from "./validator.js";
 
 type UserOf = (req: Request) => string;
@@ -20,6 +21,16 @@ const proposalNotFound = () =>
   new ProblemError(404, "proposal-not-found", "Proposal not found", "No such proposal.");
 const planNotFound = (id: string) =>
   new ProblemError(404, "plan-not-found", "Plan not found", `No plan ${id}.`);
+
+/** The backend validator run, under the id of the run that made the plan. */
+export function logValidator(deps: Deps, plan: Plan, stage: "draft" | "save", found: Violation[]) {
+  logEvent(deps.log, plan.runId ?? plan.id, "validator.run", {
+    stage,
+    planId: plan.id,
+    violations: found.length,
+    rules: found.map((v) => String(v.rule ?? v.code)),
+  });
+}
 
 /** The context of one agent run, built from the session and the group: never from the model. */
 export function buildToolContext(
@@ -73,6 +84,10 @@ async function runModel<T>(
   const model = deps.model();
   const startedAt = new Date().toISOString();
   store.activeAgentUsers.add(ctx.userId);
+  const runId = store.nextId("run");
+  const log = (event: string, fields: Record<string, unknown>) =>
+    logEvent(deps.log, runId, event, fields);
+  log("run.start", { kind, groupId: ctx.groupId, model: model.name });
   let result: AgentResult<T>;
   try {
     result = await runAgent({
@@ -81,11 +96,37 @@ async function runModel<T>(
       task,
       limits: deps.limits,
       clock: deps.clock,
+      onEvent: (e) => {
+        if (e.type === "model") {
+          const { type: _type, ...fields } = e;
+          void _type;
+          log("model.call", { ...fields, model: model.name });
+        } else if (e.type === "tool") {
+          // The name and the error come from the model: log only known names and a yes or no.
+          const known = (TOOL_NAMES as readonly string[]).includes(e.name);
+          log("tool.call", {
+            seq: e.seq,
+            tool: known ? e.name : "unknown",
+            ms: e.ms,
+            ok: e.ok,
+            structureOk: known && !e.error?.startsWith("Bad arguments"),
+          });
+        } else {
+          log("repair.round", { round: e.round, rules: e.rules });
+        }
+      },
     });
   } finally {
     store.activeAgentUsers.delete(ctx.userId);
   }
-  const runId = store.nextId("run");
+  log("run.end", {
+    seconds: result.seconds,
+    modelCalls: result.modelCalls,
+    toolCalls: result.toolCalls.length,
+    repairRounds: result.repairRounds,
+    violations: result.violations.length,
+    limit: result.warning?.limit ?? null,
+  });
   store.recordRun({
     id: runId,
     kind,
@@ -290,9 +331,11 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
     const task = scheduleTask(ctx, request, confirmed, await forecastOf(deps));
     proposal.status = "confirming";
     let result: AgentResult<Stop[]>;
+    let scheduleRunId: string;
     try {
       const run = await runModel(store, deps, "schedule", ctx, task);
       result = run.result;
+      scheduleRunId = run.runId;
     } catch (err) {
       proposal.status = "awaiting_place_confirmation";
       throw err;
@@ -320,8 +363,10 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
       stops: result.draft,
       warning: result.warning,
       proposalId: proposal.id,
+      runId: scheduleRunId,
     };
     store.addPlan(plan);
+    logValidator(deps, plan, "draft", result.violations);
     proposal.status = "confirmed";
     proposal.planId = plan.id;
     res.status(201).json(await planView(store, deps, plan, result.violations));

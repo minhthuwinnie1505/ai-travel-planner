@@ -49,6 +49,8 @@ export interface Plan {
   stops?: Stop[];
   warning?: Warning | null;
   proposalId?: string;
+  /** The schedule run that made the plan, to join its log lines. */
+  runId?: string;
 }
 
 export interface IdempotencyRecord {

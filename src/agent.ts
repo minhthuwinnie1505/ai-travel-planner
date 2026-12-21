@@ -70,6 +70,18 @@ export interface ToolLogEntry {
   ms: number;
 }
 
+export type AgentEvent =
+  | {
+      type: "model";
+      call: number;
+      ms: number;
+      ok: boolean;
+      inputTokens: number;
+      outputTokens: number;
+    }
+  | { type: "tool"; seq: number; name: string; ms: number; ok: boolean; error?: string }
+  | { type: "repair"; round: number; rules: string[] };
+
 export interface Warning {
   level: "red";
   limit: "repair_rounds" | "tool_calls" | "seconds" | "invalid_output" | "model_error";
@@ -174,6 +186,7 @@ export async function runAgent<T>(opts: {
   task: AgentTask<T>;
   limits?: Limits;
   clock?: Clock;
+  onEvent?: (event: AgentEvent) => void;
   /** Optional diagnostic callback. Receives the exact projected messages before each model call. */
   onModelRequest?: (messages: Message[], call: number) => void;
 }): Promise<AgentResult<T>> {
@@ -211,6 +224,16 @@ export async function runAgent<T>(opts: {
     let reply: Awaited<ReturnType<Model["next"]>>;
 
     modelCalls++;
+    const calledAt = clock.now();
+    const modelEvent = (ok: boolean, u?: Usage) =>
+      opts.onEvent?.({
+        type: "model",
+        call: modelCalls,
+        ms: clock.now() - calledAt,
+        ok,
+        inputTokens: u?.inputTokens ?? 0,
+        outputTokens: u?.outputTokens ?? 0,
+      });
 
     try {
       const modelMessages = projectMessagesForModel(messages);
@@ -218,6 +241,7 @@ export async function runAgent<T>(opts: {
 
       reply = await model.next(modelMessages, controller.signal);
     } catch (error: unknown) {
+      modelEvent(false);
       const timedOut = controller.signal.aborted || elapsedMs() >= limits.maxSeconds * 1000;
 
       if (timedOut) {
@@ -239,6 +263,8 @@ export async function runAgent<T>(opts: {
     } finally {
       clearTimeout(timer);
     }
+
+    modelEvent(true, reply.usage);
 
     if (reply.usage) {
       usage.inputTokens += reply.usage.inputTokens;
@@ -269,6 +295,15 @@ export async function runAgent<T>(opts: {
         ok: res.ok,
         ...(res.ok ? { result: res.result } : { error: res.error }),
         ms: clock.now() - t0,
+      });
+
+      opts.onEvent?.({
+        type: "tool",
+        seq: toolCalls.length,
+        name: step.name,
+        ms: clock.now() - t0,
+        ok: res.ok,
+        ...(res.ok ? {} : { error: res.error }),
       });
 
       messages.push(
@@ -314,6 +349,11 @@ export async function runAgent<T>(opts: {
     }
 
     repairRounds++;
+    opts.onEvent?.({
+      type: "repair",
+      round: repairRounds,
+      rules: violations.map((v) => String(v.rule ?? v.code)),
+    });
     messages.push({ role: "user", content: feedback(violations) });
   }
 

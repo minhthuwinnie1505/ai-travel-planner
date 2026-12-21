@@ -100,6 +100,7 @@ export function loadConfig(env: Env): Config {
       // The deployment never accepts the development X-User-Id sign-in,
       // whatever DEV_AUTH says.
       devAuth: !production,
+      commit: env.GIT_COMMIT || env.RENDER_GIT_COMMIT || "unknown",
     },
   };
 }
