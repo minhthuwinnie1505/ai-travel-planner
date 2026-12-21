@@ -129,3 +129,13 @@
 - **Rejected:** filling "three runs of the same commit" with runs of different commits (the table says which runs
   exist and leaves three rows pending); calling pull request #21 "blocked" (`eval` was not a required check then);
   giving the model name (it is hidden in the logs because it comes from a secret).
+
+## Entry 11: PA#5, version endpoint and structured run logs
+
+- **Tool:** Claude (22 December 2026).
+- **Used for:** `docs/contract/observability.md`, `test/observability.test.ts`, `src/log.ts`, `GET /version`, and log
+  lines for model calls, tool calls, repair rounds and validator runs.
+- **Changed:** the first version added two required fields to `Deps`; `npm run typecheck` failed in
+  `test/security-hardening.test.ts` (TS2345). The fields were made optional; that test was not edited.
+- **Rejected:** logging tool arguments or the tool name exactly as the model sent it, because model text could carry
+  personal data into a log line.
