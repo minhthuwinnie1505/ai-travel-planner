@@ -55,6 +55,24 @@ export interface Plan {
   mode?: "agent" | "manual";
 }
 
+/** One visit to a place by one member, for PA#5 scope item 3 ("the map of visits"). */
+export interface CheckIn {
+  id: string;
+  userId: string;
+  placeId: string;
+  at: string;
+}
+
+/** A review is allowed only from a member who has checked in at that place at least once. */
+export interface Review {
+  id: string;
+  userId: string;
+  placeId: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  text: string;
+  at: string;
+}
+
 export interface IdempotencyRecord {
   bodyHash: string;
   responseBody: unknown;
@@ -116,6 +134,10 @@ export class Store {
   readonly proposals = new Map<string, Proposal>();
   readonly plans = new Map<string, Plan>();
   readonly idempotency = new Map<string, IdempotencyRecord>();
+  /** Each member's want-to-go list, by user id. */
+  readonly wantToGo = new Map<string, Set<string>>();
+  readonly checkIns: CheckIn[] = [];
+  readonly reviews: Review[] = [];
   readonly runs: RunRecord[] = [];
   readonly activeAgentUsers = new Set<string>();
   private counter = 0;

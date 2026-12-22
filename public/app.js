@@ -123,6 +123,7 @@ const TABS = [
   ["interests", "Sở thích"],
   ["group", "Nhóm"],
   ["plan", "Lập kế hoạch"],
+  ["visits", "Đã ghé thăm"],
 ];
 
 function go(tab) {
@@ -344,10 +345,85 @@ async function viewSearch(root) {
           { class: "muted" },
           `Giá vé: ${p.ticketPrice === null ? "Chưa có thông tin" : fmt(p.ticketPrice)}`,
         ),
+
+        state.userId
+          ? h(
+              "div",
+              { class: "row" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  onclick: act(async () => {
+                    await api("POST", `/places/${encodeURIComponent(p.id)}/want-to-go`);
+                    say("Đã thêm vào danh sách muốn đến.", true);
+                  }),
+                },
+                "Muốn đến",
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  onclick: act(async () => {
+                    await api("POST", `/places/${encodeURIComponent(p.id)}/check-in`);
+                    say("Đã check-in!", true);
+                    await showDetail(p.id);
+                  }),
+                },
+                "Check-in",
+              ),
+            )
+          : null,
+
+        h("h3", {}, "Đánh giá"),
+
+        reviewsBox(p.id),
       ),
     );
 
     detail.scrollIntoView?.();
+  }
+
+  function reviewsBox(placeId) {
+    const box = h("div", {});
+
+    api("GET", `/places/${encodeURIComponent(placeId)}/reviews`).then(({ reviews }) => {
+      const text = h("textarea", { rows: 2, cols: 40, placeholder: "Cảm nhận của bạn…" });
+      const rating = h(
+        "select",
+        {},
+        [5, 4, 3, 2, 1].map((n) => h("option", { value: n }, `${n} sao`)),
+      );
+
+      box.replaceChildren(
+        reviews.length === 0
+          ? h("p", { class: "muted" }, "Chưa có đánh giá nào.")
+          : reviews.map((r) => h("p", {}, h("strong", {}, `${r.rating} sao`), " — ", r.text)),
+
+        state.userId
+          ? h(
+              "form",
+              {
+                class: "row",
+                onsubmit: act(async () => {
+                  await api("POST", `/places/${encodeURIComponent(placeId)}/reviews`, {
+                    rating: Number(rating.value),
+                    text: text.value,
+                  });
+                  say("Đã gửi đánh giá.", true);
+                  await showDetail(placeId);
+                }),
+              },
+              rating,
+              text,
+              h("button", { class: "primary" }, "Gửi đánh giá"),
+            )
+          : null,
+      );
+    });
+
+    return box;
   }
 
   root.append(
@@ -1219,11 +1295,62 @@ async function renderSaved(root) {
   }
 }
 
+// ---------- Đã ghé thăm (want-to-go, check-in, bản đồ các chuyến thăm) ----------
+
+async function viewVisits(root) {
+  if (!state.userId) return needSignIn(root);
+
+  const [{ wantToGo }, { visits }] = await Promise.all([
+    api("GET", "/me/want-to-go"),
+    api("GET", "/me/visits"),
+  ]);
+
+  root.append(
+    h("h2", {}, "Đã ghé thăm"),
+
+    h("h3", {}, "Muốn đến"),
+    wantToGo.length === 0
+      ? h("p", { class: "muted" }, "Chưa có địa điểm nào trong danh sách muốn đến.")
+      : h(
+          "ul",
+          {},
+          wantToGo.map((id) => h("li", {}, id)),
+        ),
+
+    h("h3", {}, "Bản đồ các chuyến thăm"),
+    visits.length === 0
+      ? h("p", { class: "muted" }, "Bạn chưa check-in ở địa điểm nào.")
+      : h(
+          "table",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", {}, "Địa điểm"),
+            h("th", {}, "Quận"),
+            h("th", {}, "Toạ độ"),
+            h("th", {}, "Thời gian"),
+          ),
+          visits.map((v) =>
+            h(
+              "tr",
+              {},
+              h("td", {}, v.name),
+              h("td", {}, v.district ?? "—"),
+              h("td", {}, v.lat !== null ? `${v.lat.toFixed(4)}, ${v.lng.toFixed(4)}` : "—"),
+              h("td", {}, new Date(v.at).toLocaleString("vi-VN")),
+            ),
+          ),
+        ),
+  );
+}
+
 const views = {
   search: viewSearch,
   interests: viewInterests,
   group: viewGroup,
   plan: viewPlan,
+  visits: viewVisits,
 };
 
 async function render() {

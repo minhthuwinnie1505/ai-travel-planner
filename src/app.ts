@@ -26,6 +26,14 @@ import { getMeHandler, putInterestsHandler } from "./profile.js";
 import { ProblemError, sendProblem } from "./problem.js";
 import { savePlanHandler } from "./savePlan.js";
 import type { RunRecord, Store } from "./store.js";
+import {
+  addReviewHandler,
+  addWantToGoHandler,
+  checkInHandler,
+  getReviewsHandler,
+  getVisitsHandler,
+  getWantToGoHandler,
+} from "./visits.js";
 import type { WeatherSource } from "./tools.js";
 
 export interface Deps {
@@ -116,6 +124,12 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
 
   app.get("/places", wrap(searchHandler(deps.dataset)));
   app.get("/places/:id", wrap(placeHandler(deps.dataset)));
+  app.post("/places/:id/want-to-go", wrap(addWantToGoHandler(store, deps.dataset, userOf)));
+  app.get("/me/want-to-go", wrap(getWantToGoHandler(store, userOf)));
+  app.post("/places/:id/check-in", wrap(checkInHandler(store, deps.dataset, userOf)));
+  app.get("/me/visits", wrap(getVisitsHandler(store, deps.dataset, userOf)));
+  app.post("/places/:id/reviews", wrap(addReviewHandler(store, deps.dataset, userOf)));
+  app.get("/places/:id/reviews", wrap(getReviewsHandler(store, deps.dataset)));
 
   app.get("/groups", wrap(listGroupsHandler(store, userOf)));
   app.post("/groups", wrap(createGroupHandler(store, userOf)));
