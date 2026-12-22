@@ -53,6 +53,10 @@ export interface Plan {
   runId?: string;
   /** "manual": built by a person with no agent call (PA#5 scope item 6). Missing means "agent". */
   mode?: "agent" | "manual";
+  /** Members the owner invited to edit this draft together (PA#5 scope item 7). The owner is always one. */
+  editorIds?: string[];
+  /** Bumped on every accepted PUT /plans/:id/stops; a stale `version` on that call is a conflict, not an overwrite. */
+  version?: number;
 }
 
 /** One visit to a place by one member, for PA#5 scope item 3 ("the map of visits"). */

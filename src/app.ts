@@ -13,6 +13,7 @@ import {
   setTotalHandler,
 } from "./groups.js";
 import {
+  addPlanEditorHandler,
   confirmProposalHandler,
   createManualPlanHandler,
   createProposalHandler,
@@ -145,6 +146,7 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.post("/proposals/:id/confirm", wrap(confirmProposalHandler(store, deps, userOf)));
   app.get("/plans/:id", wrap(getPlanHandler(store, deps, userOf)));
   app.put("/plans/:id/stops", wrap(putStopsHandler(store, deps, userOf)));
+  app.post("/plans/:id/editors", wrap(addPlanEditorHandler(store, deps, userOf)));
   app.post("/plans/:planId/save", wrap(savePlanHandler(store, deps, userOf)));
 
   app.use((_req, _res, next) => {

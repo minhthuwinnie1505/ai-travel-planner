@@ -11,10 +11,23 @@ Status: **v1**. Tests in `test/confirmations.test.ts`. `save-plan.md` covers the
    Ids must be places of the proposal, the two lists must not overlap, and at least one place must stay.
    A pinned place is in the schedule; a removed place is not. `201` draft plan.
    Confirming twice: `409 proposal-already-confirmed`.
-3. The creator reviews the draft `GET /plans/{id}` and may change it `PUT /plans/{id}/stops` `{stops:[...]}`;
-   the response carries `violations` (a preview, nothing is refused yet). A saved plan: `409 plan-already-saved`.
-4. **Second confirmation** `POST /plans/{id}/save` (see `save-plan.md`). The validator runs again in the
-   backend on whatever the stops are now.
+3. The creator reviews the draft `GET /plans/{id}` and may change it `PUT /plans/{id}/stops`
+   `{stops:[...], version?}`; the response carries `violations` (a preview, nothing is refused yet).
+   A saved plan: `409 plan-already-saved`.
+
+### Editing together (PA#5 scope item 7)
+
+The creator may invite one more group member to edit the same draft: `POST /plans/{id}/editors`
+`{userId}` (creator only; `userId` must already be a member of the group). That member can then
+`GET`/`PUT` the draft exactly like the creator — the draft still never reaches the rest of the
+group before Save.
+
+`PUT /plans/{id}/stops` accepts the `version` the caller last read (from `GET`/`PUT`'s response).
+Sending the version you saw and someone else having saved a newer one first is a conflict, never
+a silent overwrite: `409 edit-conflict`, body includes `current` (the plan as it now stands), so
+the caller can redo their change on top instead of losing it. Omitting `version` skips the check
+(an older client), so this is backward compatible. 4. **Second confirmation** `POST /plans/{id}/save` (see `save-plan.md`). The validator runs again in the
+backend on whatever the stops are now.
 
 ## Who sees what (before Save)
 

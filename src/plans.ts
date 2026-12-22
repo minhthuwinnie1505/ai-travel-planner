@@ -230,6 +230,8 @@ export async function planView(
     date: plan.date,
     status: plan.status,
     mode: plan.mode ?? "agent",
+    version: plan.version ?? 1,
+    editorIds: plan.editorIds ?? [],
     stops,
     spending,
     violations,
@@ -384,7 +386,7 @@ export function visiblePlan(store: Store, id: string, userId: string): Plan {
     plan !== undefined &&
     (plan.status === "saved"
       ? plan.memberIds.includes(userId) || inGroup
-      : plan.ownerId === userId);
+      : plan.ownerId === userId || (plan.editorIds ?? []).includes(userId));
   if (!plan || !visible) throw planNotFound(id);
   return plan;
 }
@@ -401,7 +403,8 @@ export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
   return async (req: Request, res: Response): Promise<void> => {
     const userId = userOf(req);
     const plan = visiblePlan(store, String(req.params.id), userId);
-    if (plan.ownerId !== userId) {
+    const isCollaborator = plan.ownerId === userId || (plan.editorIds ?? []).includes(userId);
+    if (!isCollaborator) {
       throw new ProblemError(
         403,
         "not-plan-owner",
@@ -417,9 +420,54 @@ export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
         "A saved plan cannot be edited.",
       );
     }
-    const parsed = parseStops((req.body as Record<string, unknown> | undefined)?.stops);
+    const body = (req.body as Record<string, unknown> | undefined) ?? {};
+    // Two people editing at once (PA5 scope item 7): a stale `version` is a conflict, never a
+    // silent overwrite. A caller that never sends `version` (an older client) keeps the old,
+    // last-write-wins behaviour, so this is additive.
+    const seenVersion = body.version;
+    const currentVersion = plan.version ?? 1;
+    if (seenVersion !== undefined && seenVersion !== currentVersion) {
+      throw new ProblemError(
+        409,
+        "edit-conflict",
+        "Someone else saved a change first",
+        `You were editing version ${String(seenVersion)}, but version ${currentVersion} is now current. ` +
+          "Reload it, redo your change on top, and try again.",
+        { current: await planView(store, deps, plan) },
+      );
+    }
+    const parsed = parseStops(body.stops);
     if (!parsed.ok) throw bad(`invalid_schedule: ${parsed.error}`);
     plan.stops = parsed.stops satisfies Stop[];
+    plan.version = currentVersion + 1;
+    res.json(await planView(store, deps, plan));
+  };
+}
+
+/**
+ * POST /plans/:id/editors: the owner invites one more group member to edit this draft together
+ * (PA5 scope item 7). The draft still never reaches the rest of the group before Save.
+ */
+export function addPlanEditorHandler(store: Store, deps: Deps, userOf: UserOf) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const userId = userOf(req);
+    const plan = visiblePlan(store, String(req.params.id), userId);
+    if (plan.ownerId !== userId) {
+      throw new ProblemError(
+        403,
+        "not-plan-owner",
+        "Only the plan owner can edit",
+        "Only the member who created this plan can invite a co-editor.",
+      );
+    }
+    const editorId = (req.body as Record<string, unknown> | undefined)?.userId;
+    if (typeof editorId !== "string" || editorId === "") throw bad("'userId' is required.");
+    if (!plan.memberIds.includes(editorId)) {
+      throw bad("That account is not a member of this plan's group.");
+    }
+    const editors = new Set(plan.editorIds ?? []);
+    editors.add(editorId);
+    plan.editorIds = [...editors];
     res.json(await planView(store, deps, plan));
   };
 }

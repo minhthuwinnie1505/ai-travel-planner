@@ -996,9 +996,25 @@ async function renderDraft(root) {
   }
 
   const sync = async () => {
-    d.plan = await api("PUT", `/plans/${d.plan.id}/stops`, { stops: d.stops });
-
-    d.stops = structuredClone(d.plan.stops);
+    try {
+      d.plan = await api("PUT", `/plans/${d.plan.id}/stops`, {
+        stops: d.stops,
+        version: d.plan.version,
+      });
+      d.stops = structuredClone(d.plan.stops);
+    } catch (e) {
+      if (e.status === 409 && e.problem?.current) {
+        // Someone else saved a change first: take their version, never silently overwrite it.
+        d.plan = e.problem.current;
+        d.stops = structuredClone(d.plan.stops);
+        say(
+          "Người khác vừa lưu một thay đổi. Bản mới nhất đã được tải lại — sửa lại thao tác của bạn trên đó.",
+        );
+        render();
+        return;
+      }
+      throw e;
+    }
   };
 
   const stopCard = (s, i) => {
@@ -1158,6 +1174,31 @@ async function renderDraft(root) {
       warningBox(d.plan.warning),
 
       violationsBox(d.plan.violations),
+
+      d.plan.ownerId === state.userId
+        ? h(
+            "div",
+            { class: "row" },
+            h("input", { id: "editor-id", placeholder: "ID thành viên để cùng sửa" }),
+            h(
+              "button",
+              {
+                type: "button",
+                onclick: act(async () => {
+                  const userId = $("#editor-id").value.trim();
+                  if (!userId) return;
+                  d.plan = await api("POST", `/plans/${d.plan.id}/editors`, { userId });
+                  say(`Đã mời ${userId} cùng sửa lịch trình này.`, true);
+                  render();
+                }),
+              },
+              "Mời cùng sửa",
+            ),
+            d.plan.editorIds?.length
+              ? h("span", { class: "muted" }, `Đang cùng sửa: ${d.plan.editorIds.join(", ")}`)
+              : null,
+          )
+        : null,
 
       d.stops.map(stopCard),
 
