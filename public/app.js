@@ -771,6 +771,33 @@ async function viewPlan(root) {
       field("Ngày", date),
       field("Sở thích / Yêu cầu", prefs),
       ask,
+
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: act(async () => {
+            const plan = await api("POST", `/groups/${state.groupId}/plans/manual`, {
+              date: date.value,
+            });
+
+            const g = await api("GET", `/groups/${state.groupId}`);
+
+            state.draft = {
+              plan,
+              stops: structuredClone(plan.stops),
+              members: g.memberIds,
+              key: crypto.randomUUID(),
+            };
+
+            state.proposal = null;
+
+            say("");
+            render();
+          }),
+        },
+        "Lập thủ công (không dùng AI)",
+      ),
     ),
   );
 
@@ -1057,6 +1084,35 @@ async function renderDraft(root) {
       violationsBox(d.plan.violations),
 
       d.stops.map(stopCard),
+
+      h(
+        "div",
+        { class: "row" },
+
+        h("input", {
+          id: "new-stop-place",
+          placeholder: "Mã địa điểm (xem ở tab Tìm kiếm)",
+          size: 24,
+        }),
+
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: act(async () => {
+              const placeId = $("#new-stop-place").value.trim();
+              if (!placeId) return;
+
+              await placeDetail(placeId); // throws a clear error for an unknown id, before adding it
+
+              d.stops.push({ placeId, start: "09:00", end: "10:00", items: [] });
+
+              render();
+            }),
+          },
+          "Thêm điểm dừng",
+        ),
+      ),
 
       h("h3", {}, "Chi tiêu của từng thành viên"),
 
