@@ -14,6 +14,7 @@ import {
 } from "./groups.js";
 import {
   confirmProposalHandler,
+  createManualPlanHandler,
   createProposalHandler,
   getPlanHandler,
   getProposalHandler,
@@ -124,6 +125,7 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.put("/groups/:id/members/:userId/cap", wrap(setCapHandler(store, userOf)));
 
   app.post("/groups/:id/proposals", wrap(createProposalHandler(store, deps, userOf)));
+  app.post("/groups/:id/plans/manual", wrap(createManualPlanHandler(store, deps, userOf)));
   app.get("/groups/:id/plans", wrap(groupPlansHandler(store, deps, userOf)));
   app.get("/proposals/:id", wrap(getProposalHandler(store, deps, userOf)));
   app.post("/proposals/:id/confirm", wrap(confirmProposalHandler(store, deps, userOf)));

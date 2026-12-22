@@ -51,6 +51,8 @@ export interface Plan {
   proposalId?: string;
   /** The schedule run that made the plan, to join its log lines. */
   runId?: string;
+  /** "manual": built by a person with no agent call (PA#5 scope item 6). Missing means "agent". */
+  mode?: "agent" | "manual";
 }
 
 export interface IdempotencyRecord {

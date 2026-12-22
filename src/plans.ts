@@ -229,6 +229,7 @@ export async function planView(
     ownerId: plan.ownerId,
     date: plan.date,
     status: plan.status,
+    mode: plan.mode ?? "agent",
     stops,
     spending,
     violations,
@@ -420,6 +421,54 @@ export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
     if (!parsed.ok) throw bad(`invalid_schedule: ${parsed.error}`);
     plan.stops = parsed.stops satisfies Stop[];
     res.json(await planView(store, deps, plan));
+  };
+}
+
+/**
+ * POST /groups/:id/plans/manual: a person starts an empty draft with no agent call (PA#5 scope
+ * item 6; docs/contract/manual-plan.md). Edited with the existing PUT /plans/:id/stops and saved
+ * with the existing POST /plans/:planId/save, so V1-V5 and the Save rules apply unchanged.
+ */
+export function createManualPlanHandler(store: Store, deps: Deps, userOf: UserOf) {
+  return (req: Request, res: Response): void => {
+    const userId = userOf(req);
+    const group = memberGroup(store, String(req.params.id), userId);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const date = body.date;
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw bad("'date' must be YYYY-MM-DD.");
+    }
+    const d = new Date(`${date}T00:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) {
+      throw bad("'date' is not a real date.");
+    }
+    const plan: Plan = {
+      id: store.nextId("p"),
+      ownerId: userId,
+      memberIds: [...group.memberIds],
+      status: "draft",
+      totalCost: 0,
+      groupTotal: group.total,
+      groupId: group.id,
+      date,
+      stops: [],
+      warning: null,
+      mode: "manual",
+    };
+    store.addPlan(plan);
+    logEvent(deps.log, plan.id, "manual.start", { kind: "manual", groupId: group.id });
+    res.status(201).json({
+      id: plan.id,
+      groupId: plan.groupId,
+      ownerId: plan.ownerId,
+      date: plan.date,
+      status: plan.status,
+      mode: plan.mode,
+      stops: plan.stops,
+      spending: { perMember: Object.fromEntries(group.memberIds.map((m) => [m, 0])), total: 0 },
+      violations: [],
+      warning: null,
+    });
   };
 }
 
