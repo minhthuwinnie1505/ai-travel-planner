@@ -4,6 +4,7 @@ import type { Clock, Limits, Model } from "./agent.js";
 import { authenticate, loginHandler, logoutHandler } from "./auth.js";
 import { EMPTY_DATASET, type Dataset, type Holiday } from "./data.js";
 import { stdoutSink, type LogSink } from "./log.js";
+import { attachMetrics } from "./metrics.js";
 import {
   createGroupHandler,
   getGroupHandler,
@@ -74,6 +75,10 @@ export const wrap =
 
 export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   const deps: Deps = { ...DEFAULT_DEPS, ...overrides };
+  // Every event any handler logs through deps.log also feeds the in-process SLO/alert tracker
+  // (docs/observability/slo.md), without changing what callers pass to logEvent.
+  const { log, metrics } = attachMetrics(deps.log);
+  deps.log = log;
   const userOf = (req: Request) => authenticate(req, store, deps.devAuth);
   const app = express();
   app.disable("x-powered-by");
@@ -97,6 +102,16 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
 
   app.get("/version", (_req, res) => {
     res.json({ service: "ai-travel-planner", commit: deps.commit });
+  });
+
+  // docs/observability/dashboard.md: counts and rates derived from log lines only, never the lines
+  // themselves (those are read from the host's own log search, by `id`, not from this service) —
+  // same reason /version needs no sign-in: nothing here is a name, a token or anyone's data.
+  app.get("/ops/dashboard", (_req, res) => {
+    res.json({ service: "ai-travel-planner", commit: deps.commit, ...metrics.snapshot() });
+  });
+  app.get("/ops/alerts", (_req, res) => {
+    res.json({ alerts: metrics.snapshot().alerts.filter((a) => a.firing) });
   });
 
   app.post("/auth/login", wrap(loginHandler(store)));

@@ -26,6 +26,21 @@ describe("observability", () => {
     expect(res.body).toEqual({ service: "ai-travel-planner", commit: "abc123" });
   });
 
+  it("exposes an empty, non-firing dashboard before any run has happened", async () => {
+    const { app } = mkApi({ commit: "abc123" });
+    const dash = await request(app).get("/ops/dashboard");
+    expect(dash.body).toMatchObject({
+      service: "ai-travel-planner",
+      commit: "abc123",
+      runs: { windowSize: 0, successRate: null, p95Seconds: null },
+      modelCalls: { windowSize: 0, okRate: null },
+    });
+    expect(dash.body.alerts.every((a: { firing: boolean }) => !a.firing)).toBe(true);
+
+    const alerts = await request(app).get("/ops/alerts");
+    expect(alerts.body).toEqual({ alerts: [] });
+  });
+
   it("finds every step of one run by one id, with no personal data", async () => {
     const lines: LogLine[] = [];
     const api = mkApi({ log: (l) => lines.push(l) });
