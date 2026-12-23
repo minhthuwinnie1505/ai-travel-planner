@@ -1078,6 +1078,23 @@ async function renderDraft(root) {
           },
           "Xóa điểm dừng",
         ),
+
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: act(async () => {
+              const kind = globalThis.prompt(
+                "Báo lỗi điểm dừng: gõ 'closed' (đã đóng cửa) hoặc 'wrong_price' (giá sai)",
+                "closed",
+              );
+              if (!kind) return;
+              await api("POST", `/plans/${d.plan.id}/reports`, { placeId: s.placeId, kind });
+              say("Đã gửi báo cáo.", true);
+            }),
+          },
+          "Báo lỗi",
+        ),
       ),
 
       s.items.length

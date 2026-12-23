@@ -67,6 +67,18 @@ export interface CheckIn {
   at: string;
 }
 
+/** A stop reported as closed or wrongly priced (PA#5 scope item 8), linked to its run's log by `runId`. */
+export interface StopReport {
+  id: string;
+  planId: string;
+  runId: string;
+  placeId: string;
+  kind: "closed" | "wrong_price";
+  note?: string;
+  userId: string;
+  at: string;
+}
+
 /** A review is allowed only from a member who has checked in at that place at least once. */
 export interface Review {
   id: string;
@@ -142,6 +154,7 @@ export class Store {
   readonly wantToGo = new Map<string, Set<string>>();
   readonly checkIns: CheckIn[] = [];
   readonly reviews: Review[] = [];
+  readonly reports: StopReport[] = [];
   readonly runs: RunRecord[] = [];
   readonly activeAgentUsers = new Set<string>();
   private counter = 0;

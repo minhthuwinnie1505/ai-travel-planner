@@ -25,6 +25,7 @@ import {
 import { placeHandler, searchHandler } from "./placesApi.js";
 import { getMeHandler, putInterestsHandler } from "./profile.js";
 import { ProblemError, sendProblem } from "./problem.js";
+import { addReportHandler, getReportsHandler } from "./reports.js";
 import { savePlanHandler } from "./savePlan.js";
 import type { RunRecord, Store } from "./store.js";
 import {
@@ -148,6 +149,8 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.put("/plans/:id/stops", wrap(putStopsHandler(store, deps, userOf)));
   app.post("/plans/:id/editors", wrap(addPlanEditorHandler(store, deps, userOf)));
   app.post("/plans/:planId/save", wrap(savePlanHandler(store, deps, userOf)));
+  app.post("/plans/:id/reports", wrap(addReportHandler(store, deps, userOf)));
+  app.get("/plans/:id/reports", wrap(getReportsHandler(store, userOf)));
 
   app.use((_req, _res, next) => {
     next(new ProblemError(404, "route-not-found", "Route not found", "No such route."));
