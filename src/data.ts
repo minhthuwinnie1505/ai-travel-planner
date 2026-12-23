@@ -12,6 +12,13 @@ export interface MenuItem {
   name: string;
   price: number; // VND
 }
+export interface PlaceImage {
+  file: string;
+  author: string;
+  license: string;
+  license_url: string;
+  page: string;
+}
 export interface Place {
   id: string;
   name: string;
@@ -25,6 +32,8 @@ export interface Place {
   menu: MenuItem[] | null;
   outdoor: boolean;
   description: string;
+  /** Licensed photos from the shared dataset, `[]` when none exist for this place. */
+  images: PlaceImage[];
   /** Motorbike minutes from this place to another, by place id, when the data has a travel matrix. */
   travelTo?: Record<string, number>;
 }
@@ -66,6 +75,7 @@ export function normalizePlace(raw: unknown): Place {
     menu: r.menu ?? null,
     outdoor: Boolean(r.outdoor),
     description: String(r.description ?? ""),
+    images: Array.isArray(r.images) ? r.images : [],
   };
 }
 
@@ -85,6 +95,7 @@ interface SharedPlace {
   ticket_price_vnd: number | null;
   price_level: 1 | 2 | 3 | 4;
   opening_hours: Partial<Record<Weekday, [string, string][]>> | null;
+  images?: PlaceImage[];
 }
 interface SharedItem {
   item_id: string;
@@ -129,6 +140,7 @@ function loadShared(dir: string): Dataset {
       menu: menus.get(r.id) ?? null,
       outdoor: r.indoor_outdoor === "outdoor",
       description: r.description ?? "",
+      images: r.images ?? [],
       ...(row
         ? { travelTo: Object.fromEntries(matrix.place_ids.map((id, j) => [id, row[j] as number])) }
         : {}),

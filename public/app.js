@@ -45,6 +45,26 @@ const TYPE_LABELS = {
 
 const typeLabel = (type) => TYPE_LABELS[type] ?? type;
 
+// Most places in the shared dataset have no licensed photo (data/shared/README.md): the product
+// owners' own guidance for that case is "show a representative image by category", so this is that
+// representative image — an emoji, not a network fetch, which the page's CSP (img-src 'self' data:)
+// would block anyway.
+const TYPE_PLACEHOLDER = {
+  museum: "🏛️",
+  landmark: "🗿",
+  religious_site: "🛕",
+  park_nature: "🌳",
+  entertainment: "🎡",
+  art_culture: "🎨",
+  shopping_mall: "🛍️",
+  market: "🧺",
+  street_food: "🍜",
+  restaurant: "🍽️",
+  cafe: "☕",
+  nightlife: "🌃",
+};
+const typePlaceholder = (type) => TYPE_PLACEHOLDER[type] ?? "📍";
+
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
 
@@ -322,6 +342,21 @@ async function viewSearch(root) {
 
         h("p", {}, p.description),
 
+        h("h3", {}, "Hình ảnh"),
+        photosBox(p),
+
+        h("h3", {}, "Bản đồ"),
+        h(
+          "p",
+          {},
+          h(
+            "a",
+            { href: p.mapUrl, target: "_blank", rel: "noopener noreferrer" },
+            "Xem trên OpenStreetMap",
+          ),
+          ` · ${p.lat}, ${p.lng}`,
+        ),
+
         h("h3", {}, "Giờ mở cửa"),
 
         h(
@@ -383,6 +418,39 @@ async function viewSearch(root) {
     );
 
     detail.scrollIntoView?.();
+  }
+
+  // The shared dataset ships photo credit metadata (author, license, a Wikimedia Commons page) but
+  // not the image files themselves (data/shared/README.md) — this app never fetches third-party
+  // images at request time (docs/contract/search.md), so a licensed photo is shown as a credited
+  // link out, not an <img>. A place with no licensed photo gets the category placeholder instead.
+  function photosBox(p) {
+    if (!p.images?.length) {
+      return h(
+        "p",
+        { class: "muted" },
+        h("span", { "aria-hidden": "true" }, typePlaceholder(p.type)),
+        " Chưa có ảnh có giấy phép mở cho địa điểm này.",
+      );
+    }
+    return h(
+      "ul",
+      { class: "plain-list" },
+      p.images.map((img) =>
+        h(
+          "li",
+          {},
+          h("a", { href: img.page, target: "_blank", rel: "noopener noreferrer" }, "Xem ảnh gốc"),
+          ` — Ảnh: ${img.author} (`,
+          h(
+            "a",
+            { href: img.license_url, target: "_blank", rel: "noopener noreferrer" },
+            img.license,
+          ),
+          ")",
+        ),
+      ),
+    );
   }
 
   function reviewsBox(placeId) {

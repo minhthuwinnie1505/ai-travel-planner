@@ -77,6 +77,7 @@ export function placeHandler(dataset: Dataset) {
         "Place not found",
         `No place ${String(req.params.id)}.`,
       );
-    res.json({ ...p, credits: CREDITS });
+    const mapUrl = `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=18/${p.lat}/${p.lng}`;
+    res.json({ ...p, mapUrl, credits: CREDITS });
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mkApi } from "./apiHelpers.js";
+import { mkApi, world } from "./apiHelpers.js";
+import { mkPlace } from "./fixtures.js";
 
 // docs/contract/search.md
 const get = (qs: string) => mkApi().as(null).get(`/places${qs}`);
@@ -64,6 +65,49 @@ describe("GET /places/{id}", () => {
       "OpenStreetMap",
       "Wikimedia",
       "Open-Meteo",
+    ]);
+  });
+
+  it("gives [] images for a place with no licensed photo, and a map link from its coordinates", async () => {
+    const res = await mkApi().as(null).get("/places/p1");
+    expect(res.status).toBe(200);
+    expect(res.body.images).toEqual([]);
+    expect(res.body.mapUrl).toBe(
+      `https://www.openstreetmap.org/?mlat=${res.body.lat}&mlon=${res.body.lng}#map=18/${res.body.lat}/${res.body.lng}`,
+    );
+  });
+
+  it("passes through licensed photo credit metadata when the place has one", async () => {
+    const api = mkApi({
+      dataset: {
+        version: "test",
+        places: [
+          mkPlace({
+            id: "p1",
+            images: [
+              {
+                file: "images/p1_1.jpg",
+                author: "Someone",
+                license: "CC BY-SA 4.0",
+                license_url: "https://creativecommons.org/licenses/by-sa/4.0",
+                page: "https://commons.wikimedia.org/wiki/File:Example.jpg",
+              },
+            ],
+          }),
+          ...world.slice(1),
+        ],
+      },
+    });
+    const res = await api.as(null).get("/places/p1");
+    expect(res.status).toBe(200);
+    expect(res.body.images).toEqual([
+      {
+        file: "images/p1_1.jpg",
+        author: "Someone",
+        license: "CC BY-SA 4.0",
+        license_url: "https://creativecommons.org/licenses/by-sa/4.0",
+        page: "https://commons.wikimedia.org/wiki/File:Example.jpg",
+      },
     ]);
   });
 
