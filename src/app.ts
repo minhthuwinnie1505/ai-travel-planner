@@ -100,12 +100,14 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   const deps: Deps = { ...DEFAULT_DEPS, ...overrides };
   // Every event any handler logs through deps.log also feeds the in-process SLO/alert tracker
   // (docs/observability/slo.md), without changing what callers pass to logEvent.
-  const { log: metricsLog, metrics } = attachMetrics(deps.log, pricingFromEnv(process.env));
   const logBuffer = new LogBuffer();
-  deps.log = (line) => {
+  const baseLog = deps.log;
+  const bufferedLog: LogSink = (line) => {
     logBuffer.push(line);
-    metricsLog(line);
+    baseLog?.(line);
   };
+  const { log, metrics } = attachMetrics(bufferedLog, pricingFromEnv(process.env));
+  deps.log = log;
   const userOf = (req: Request) => authenticate(req, store, deps.devAuth);
   const requireOpsRead = (req: Request): void => {
     const auth = req.header("Authorization");
