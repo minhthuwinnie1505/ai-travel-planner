@@ -70,7 +70,7 @@ group are those of the group used for the run and are recorded with it.
 
 ## Results (partial — agent runs `s01`–`s04` recorded live; manual runs pending)
 
-Live run executed on `2026-12-24` against `https://ai-travel-planner-80ym.onrender.com` (commit
+Live run executed on `2026-12-24` against `https://ai-travel-planner-x2z7.onrender.com` (commit
 `b7e9a91`, model `gemini-3.5-flash-lite`) using `scripts/manual-vs-agent/run-agent-timing.mjs`.
 Raw partial output is saved in [`scripts/manual-vs-agent/results-agent.csv`](../scripts/manual-vs-agent/results-agent.csv).
 
