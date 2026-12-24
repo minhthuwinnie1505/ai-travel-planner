@@ -2,14 +2,18 @@
 
 Two complementary views — neither alone is the "dashboard":
 
-## 1. The host's log search — for one run's full story
+## 1. Read-only `/ops/logs` and `/ops/traces/:id` (plus host log search)
 
-Every log line (`docs/contract/observability.md`) carries the run's `id`. On the host (this team
-deploys to Render; open the service → **Logs**), search for that id to see every `run.start`,
-`model.call`, `tool.call`, `repair.round`, `run.end` and `validator.run` line belonging to one run, in
-order. This is the trace view: there is no in-app trace endpoint, because the log lines already are
-the trace, and the host's own search is the simplest way to find them by id (no extra service to run,
-nothing extra to secure).
+Every log line (`docs/contract/observability.md`) carries the run's `id`. The service keeps a bounded
+in-process buffer (last 2,000 structured lines) exposed read-only at:
+
+- `GET /ops/logs?limit=100&id=<runId>&event=<event>`
+- `GET /ops/traces/:id` (chronological trace lines for one run, `404` if not found)
+
+Both require either `Authorization: Bearer <OPS_READ_TOKEN>` (handed to markers in `ACCESS.md`, never
+committed) or an authenticated admin session (`isAdmin === true`). Non-admins get `403`, unauthenticated
+requests get `401`. For history older than the in-process buffer or surviving a redeploy, search the
+host's own logs (Render → the service → **Logs**) by the same `id`.
 
 To find the id for a specific plan or report: `GET /plans/{id}` and `GET /plans/{id}/reports`
 (`docs/contract/plans.md`, `docs/contract/reports.md`) return the plan/report as usual; the run id a
