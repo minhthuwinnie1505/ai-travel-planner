@@ -3,19 +3,19 @@
 **Team:** Nguyễn Trần Minh Thư (22127403), Hoàng Trí Luật (22127253)
 **Class:** 23KTPM1
 
-| Evidence                  | Where                                                                                                                                                                                                                            |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repository                | https://github.com/minhthuwinnie1505/ai-travel-planner (public)                                                                                                                                                                  |
-| Tag `pa5`                 | https://github.com/minhthuwinnie1505/ai-travel-planner/tree/pa5                                                                                                                                                                  |
-| Deployment (kept running) | https://ai-travel-planner-x2z7.onrender.com (Render free plan; first request after idle may take ~1 min). Accounts & read-only ops token: see `ACCESS.md` (in submission zip, never in git).                                     |
-| Version endpoint          | `GET /version` → `{"service":"ai-travel-planner","commit":"<the deployed commit>"}` (`docs/contract/observability.md`)                                                                                                           |
-| Observability             | `GET /ops/dashboard`, `GET /ops/alerts`, read-only `GET /ops/logs`, `GET /ops/traces/:id`; SLO in [`docs/observability/slo.md`](docs/observability/slo.md); [`docs/observability/dashboard.md`](docs/observability/dashboard.md) |
-| Post-mortem               | [`docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md`](docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md)                                                                                                         |
-| Manual mode vs. agent     | [`docs/manual-vs-agent.md`](docs/manual-vs-agent.md) · [`scripts/manual-vs-agent/results-agent.csv`](scripts/manual-vs-agent/results-agent.csv)                                                                                  |
-| What we did not build/cut | [What we did not manage](#what-we-did-not-manage) below                                                                                                                                                                          |
-| AI log, self-assessment   | [`AI-LOG.md`](AI-LOG.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md)                                                                                                                                               |
-| Walkthrough recording     | https://youtu.be/vfzYKN4lhaQ                                                                                                                                                                                                     |
-| Checks and tests          | `npm ci`, then `npm run check` (lint, format, typecheck, 35 test files / 407 tests)                                                                                                                                              |
+| Evidence                  | Where                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repository                | https://github.com/minhthuwinnie1505/ai-travel-planner (public)                                                                                                                                                                                                                          |
+| Tag `pa5`                 | https://github.com/minhthuwinnie1505/ai-travel-planner/tree/pa5                                                                                                                                                                                                                          |
+| Deployment (kept running) | https://ai-travel-planner-80ym.onrender.com (Render free plan; first request after idle may take ~1 min; secondary mirror shown in walkthrough video: `https://ai-travel-planner-x2z7.onrender.com`). Accounts & read-only ops token: see `ACCESS.md` (in submission zip, never in git). |
+| Version endpoint          | `GET /version` → `{"service":"ai-travel-planner","commit":"<the deployed commit>"}` (`docs/contract/observability.md`)                                                                                                                                                                   |
+| Observability             | `GET /ops/dashboard`, `GET /ops/alerts`, read-only `GET /ops/logs`, `GET /ops/traces/:id`; SLO in [`docs/observability/slo.md`](docs/observability/slo.md); [`docs/observability/dashboard.md`](docs/observability/dashboard.md)                                                         |
+| Post-mortem               | [`docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md`](docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md)                                                                                                                                                                 |
+| Manual mode vs. agent     | [`docs/manual-vs-agent.md`](docs/manual-vs-agent.md) · [`results-manual.csv`](scripts/manual-vs-agent/results-manual.csv) · [`results-agent.csv`](scripts/manual-vs-agent/results-agent.csv)                                                                                             |
+| What we did not build/cut | [What we did not manage](#what-we-did-not-manage) below                                                                                                                                                                                                                                  |
+| AI log, self-assessment   | [`AI-LOG.md`](AI-LOG.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md)                                                                                                                                                                                                       |
+| Walkthrough recording     | https://youtu.be/vfzYKN4lhaQ                                                                                                                                                                                                                                                             |
+| Checks and tests          | `npm ci`, then `npm run check` (lint, format, typecheck, 35 test files / 408 tests)                                                                                                                                                                                                      |
 
 ## 1. Deploy, and rolling back
 
@@ -78,11 +78,14 @@ All ten features are implemented and verified by automated tests and live checks
   }
   ```
   Live trace `run_5_bdf5d07e` (via `GET /ops/traces/run_5_bdf5d07e`) shows model call #10 alone took `49,275 ms` and call #11 returned an invalid tool call (`structureOk: false`), hitting the `12` tool-call cap cleanly. Across 4 schedule runs (`8` total runs): `p50 = 34.335s`, `p90 = 80.556s`, `63` tool calls (`92.1%` structure OK), `177,623` input / `3,545` output tokens, estimated spend `$0.062149` (`~$0.0155`/plan).
-- **Bug caught & fixed:** initially `alert.fired` logged to `stdout` bypassing `LogBuffer` because of sink wrapping order in `src/app.ts`; fixed in this PR so `alert.fired` / `alert.resolved` also appear in `/ops/logs`.
+- **Bug caught & fixed (verified live!):** initially `alert.fired` logged to `stdout` bypassing `LogBuffer` because of sink wrapping order in `src/app.ts`; fixed in PR #34. During the full 10-scenario run on `4dcf0bc`, `/ops/logs` directly captured `alert.fired` (`run-latency-high` at `13:25:14.091Z`, `run-success-rate-low` at `13:27:22.812Z`) and `alert.resolved` (`run-success-rate-low` at `13:28:58.607Z`).
 
 ## 4. Agent vs. manual mode
 
-See [`docs/manual-vs-agent.md`](docs/manual-vs-agent.md) and [`scripts/manual-vs-agent/results-agent.csv`](scripts/manual-vs-agent/results-agent.csv). Live agent runs `s01`–`s04` were captured on `2026-12-24`, which also exposed and fixed a bug in `run-agent-timing.mjs` (missing `Idempotency-Key` header and `{ "confirmed": true }` on Save). Remaining agent runs `s05`–`s10` and all 10 **manual-mode** runs (requiring a person at the keyboard) are pending.
+See [`docs/manual-vs-agent.md`](docs/manual-vs-agent.md), [`scripts/manual-vs-agent/results-manual.csv`](scripts/manual-vs-agent/results-manual.csv), and [`scripts/manual-vs-agent/results-agent.csv`](scripts/manual-vs-agent/results-agent.csv). All **10 scenarios (`s01`–`s10`)** were executed live on `2026-12-24` against `https://ai-travel-planner-80ym.onrender.com`:
+
+- **Manual mode (`u1`, UI):** **10/10 saved**, median **`44.80s`** (`13.80s`–`190.65s`), `6` Save attempts blocked by validator (`6` `V2`, `1` `V3`), all fixed and saved.
+- **Agent mode (`gemini-3.5-flash-lite`, scripted):** **2/10 saved** (`s04`, `s10`), median **`80.65s`** from logs (`16.64s`–`106.53s`), `1` Save block (`s02`: `422 V2`), and `7` stopped cleanly by guardrails (`90s` / `12` tool calls). Median ratio `agent ÷ manual` = **`1.36×`** across all 10 (`0.87×` on the 2 saved). Live `/ops/dashboard` totals: `135` tool calls (`96.3%` structure OK), `335,431` input / `5,593` output tokens, **`$0.114612`** (`~$0.0115`/plan on list pricing; `$0` on free tier).
 
 ## 5. Post-mortem
 
@@ -94,7 +97,7 @@ was updated in PR #32 to stop duplicate post-merge `push` runs on `main` (runs o
 
 ## What we did not manage
 
-- **Full 10-request manual-vs-agent comparison:** Partial live agent runs (`s01`–`s04`) are recorded, and the script bug is fixed, but `s05`–`s10` and all 10 human manual-mode runs remain to be executed by a team member at the keyboard.
+- **Agent reliability on large mechanical shortlists:** in the 10-scenario scripted run (`run-agent-timing.mjs`), only 2/10 saved end-to-end because pinning every proposed place pushed Gemini free-tier runs into the `90s` or `12` tool-call guardrails (4 hit `90s` timeout, 3 hit `12` tool-call `502`, 1 hit `422 V2` at Save; `s04` and `s10` saved after `retimeStops`).
 - **Interactive map & embedded licensed photos:** Credits/outbound OpenStreetMap & Wikimedia links and a visit-coordinate table are shipped instead due to CSP (`img-src 'self' data:`) and no bundled image files.
 - **External persistent log sink:** `/ops/logs` and `/ops/traces/:id` serve a bounded 2,000-line in-process ring (resets on restart); older logs require Render's dashboard Logs tab.
 - **Eval as a required GitHub status check:** Still a repository setting follow-up (`admin` access needed on `main`).

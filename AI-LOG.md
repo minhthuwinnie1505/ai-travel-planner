@@ -205,7 +205,8 @@
 ## Model and cost per plan (PA#5)
 
 - **Model:** Gemini (`gemini-3.5-flash-lite` confirmed live in `model.call` log lines on `https://ai-travel-planner-80ym.onrender.com`).
-- **Measured on production (2026-12-24, commit `b7e9a91`, `/ops/dashboard`):** across `4` schedule runs (`8` total runs including shortlist, `63` tool calls, `92.1%` structure OK, `2` stopped by the 12-tool-call limit), the service logged **`177,623` input tokens** and **`3,545` output tokens**. At list prices (`$0.30`/1M input, `$2.50`/1M output), that is **`$0.062149` total (`~$0.0155` per plan)**; `$0` was actually charged on the free tier.
+- **Measured on production (2026-12-24, commit `4dcf0bc`, 10-scenario `/ops/dashboard` run):** across `10` schedule runs (`20` total runs including shortlist, `135` tool calls, `96.3%` structure OK, `4` hit `90s` timeout, `5` hit `12` tool-call cap, `0` model errors), the service logged **`335,431` input tokens** and **`5,593` output tokens**. At list prices (`$0.30`/1M input, `$2.50`/1M output), that is **`$0.114612` total (`~$0.0115` per plan)**; `$0` was actually charged on the free tier.
+- **Earlier 4-plan snapshot (commit `b7e9a91`):** `177,623` in / `3,545` out tokens = `$0.062149` (`~$0.0155`/plan).
 - **Reference estimate from CI (`PA4.md`, run `50013803276`):** `326,938` input / `9,732` output tokens across 26 requests (~`12,600` in / `370` out per request, `~$0.005` on `gemini-3.5-flash-lite`).
 
 ## Entry 15: PA#5 last day — dashboard totals, posts screen, report list, redeploy
@@ -234,3 +235,11 @@
 - **Changed:** running `run-agent-timing.mjs` live caught a missing `Idempotency-Key` header + `{ "confirmed": true }` body on Save (fixed in this PR). Inspecting `/ops/logs?event=alert.fired` after `run-latency-high` fired caught that `attachMetrics` logged alerts directly to `stdout` bypassing `LogBuffer` (fixed by wrapping `logBuffer.push` before `attachMetrics` in `src/app.ts`).
 - **Rejected:** running `s05`–`s10` after seeing the script's missing `Idempotency-Key` bug (stopped to save free-tier quota); fabricating manual-mode human timing results (left honestly pending); committing `ACCESS.md` or `OPS_READ_TOKEN` (kept gitignored locally).
 - **Evidence:** PR #32 (`b7e9a91`, CI 4/4 green, 34 test files / 405 tests); live `/ops/dashboard` (`run-latency-high` firing, `p95 = 80.556s`, `~$0.0155`/plan); live trace `run_5_bdf5d07e`; Render rollback drill (`10.8s` back to `06f1eb0`, `12.1s` forward to `b7e9a91`).
+
+## Entry 17: PA#5 — inline place autocomplete (PR #35), video sync (PR #36/#37) & full 10-scenario manual-vs-agent comparison
+
+- **Tool:** Antigravity (24 December 2026).
+- **Used for:** adding a Vietnamese-accent-insensitive inline place autocomplete (`placePicker` + `normalizeText` + `nextStopSlot`) for manual stops and posts in PR #35 (red test first in `test/ui.test.ts` → `public/app.js` / `public/style.css`, 35 test files / 408 tests), checking teammate PR #36 (walkthrough video `https://youtu.be/vfzYKN4lhaQ`) and PR #37 (`x2z7` URL), and executing the full 10-scenario manual-vs-agent comparison live on `https://ai-travel-planner-80ym.onrender.com` (`4dcf0bc`).
+- **Changed:** during the live manual test (`s01`–`s10` by Hoàng Trí Luật), Render auto-deployed PR #36 between `s03` and `s04`; `s01`–`s03` were preserved from the Render Logs screenshot and `s04`–`s10` from live `/ops/logs`. Checking PR #37 revealed that `x2z7` does not yet have `SEED_BUSINESS_IDS=u4` or `OPS_READ_TOKEN` configured (`isBusiness: false`, `/ops/logs` returns `401`), so `PA5.md` and `SELF_ASSESSMENT_REPORT.md` keep `80ym` as the primary verified URL while noting `x2z7` as the mirror in the walkthrough video.
+- **Rejected:** fabricating or hiding the `8/10` non-saved agent runs (`4` hit `90s` timeout, `3` hit `12` tool-call `502`, `1` blocked at Save with `422 V2`; `s04`/`s10` saved after `retimeStops`); instead documented all 10 honestly and lowered Criterion 4 claim to `9/15` (`89/100` total).
+- **Evidence:** PR #35 (`c0619e0`, CI 4/4 green); `scripts/manual-vs-agent/results-manual.csv` (`10/10` saved, median `44.80s`, `6` blocked saves); `scripts/manual-vs-agent/results-agent.csv` (`10/10` run, median `80.65s`, `2/10` saved); live `/ops/logs` captured `alert.fired` (`run-latency-high`, `run-success-rate-low`) and `alert.resolved` (`run-success-rate-low`).
