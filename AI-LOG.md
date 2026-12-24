@@ -225,3 +225,10 @@
   `devDependencies`); fixed with `NPM_CONFIG_INCLUDE=dev`.
 - **Evidence:** pull request #30; Render deploys `dep-dcmffoe1egvs73eacf6g` (failed) and
   `dep-dcmfg6942hec73eelhrg` (live).
+
+## PA#5 — overlapping agent schedules (2026-12-24)
+
+- Tool: Claude.
+- Problem seen on the deployment: V3 negative gaps (-50 to -80 min) still there after 2 repair rounds.
+- Changed: the backend now moves overlapping stops later, and drops unpinned stops that no longer fit opening hours (`retimeStops`); the prompt asks for 3 to 5 non-overlapping stops.
+- Check: `test/retime.test.ts`.
