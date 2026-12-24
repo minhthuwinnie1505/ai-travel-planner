@@ -12,6 +12,8 @@ import { logEvent, type LogLine, type LogSink } from "./log.js";
 
 const RUN_WINDOW = 20;
 const MODEL_CALL_WINDOW = 50;
+const PLAN_TIME_WINDOW = 500;
+const HOURS_KEPT = 48;
 
 /** docs/observability/slo.md: both must hold over the trailing window once it has enough samples. */
 const MIN_SAMPLES_BEFORE_ALERTING = 5;
@@ -37,7 +39,47 @@ export interface AlertState {
   detail: string;
 }
 
+/** USD per million tokens, and the monthly cap the estimate is compared with. */
+export interface Pricing {
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  monthlyCapUsd: number | null;
+}
+
+/** List prices of gemini-3.5-flash-lite (README.md). Override for another model. */
+export function pricingFromEnv(env: Record<string, string | undefined>): Pricing {
+  const num = (raw: string | undefined): number | null => {
+    const n = Number(raw);
+    return raw && Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  return {
+    inputUsdPerMTok: num(env.MODEL_PRICE_INPUT_USD_PER_MTOK) ?? 0.3,
+    outputUsdPerMTok: num(env.MODEL_PRICE_OUTPUT_USD_PER_MTOK) ?? 2.5,
+    monthlyCapUsd: num(env.MODEL_MONTHLY_SPEND_CAP_USD),
+  };
+}
+
+/** Counts since this process started. */
+export interface Totals {
+  since: string;
+  plans: number;
+  plansPerHour: { hour: string; plans: number }[];
+  planSeconds: { p50: number | null; p90: number | null };
+  toolCalls: number;
+  toolStructureOkRate: number | null;
+  repairRounds: number;
+  violationsBlocked: number;
+  stoppedByLimit: { toolCalls: number; seconds: number };
+  modelErrors: number;
+  modelTimeouts: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedSpendUsd: number;
+  spendCapUsd: number | null;
+}
+
 export interface DashboardSnapshot {
+  totals: Totals;
   runs: { windowSize: number; successRate: number | null; p95Seconds: number | null };
   modelCalls: { windowSize: number; okRate: number | null };
   alerts: AlertState[];
@@ -48,10 +90,88 @@ export class Metrics {
   private modelCalls: ModelCallSample[] = [];
   private firing = new Map<string, boolean>();
 
-  constructor(private readonly alertSink: LogSink | undefined) {}
+  private readonly since = new Date().toISOString();
+  private readonly perHour = new Map<string, number>();
+  private readonly planTimes: number[] = [];
+  private readonly count = {
+    plans: 0,
+    toolCalls: 0,
+    toolStructureOk: 0,
+    repairRounds: 0,
+    violationsBlocked: 0,
+    stoppedByToolCalls: 0,
+    stoppedBySeconds: 0,
+    modelErrors: 0,
+    modelTimeouts: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+  };
+
+  constructor(
+    private readonly alertSink: LogSink | undefined,
+    private readonly pricing: Pricing = pricingFromEnv({}),
+  ) {}
+
+  private total(line: LogLine): void {
+    const c = this.count;
+    if (line.event === "run.end") {
+      if (line.limit === "tool_calls") c.stoppedByToolCalls++;
+      if (line.limit === "seconds") c.stoppedBySeconds++;
+      if (line.kind !== "schedule") return;
+      c.plans++;
+      this.planTimes.push(Number(line.seconds ?? 0));
+      if (this.planTimes.length > PLAN_TIME_WINDOW) this.planTimes.shift();
+      const hour = `${line.time.slice(0, 13)}:00Z`;
+      this.perHour.set(hour, (this.perHour.get(hour) ?? 0) + 1);
+      const oldest = this.perHour.keys().next().value;
+      if (this.perHour.size > HOURS_KEPT && oldest !== undefined) this.perHour.delete(oldest);
+    } else if (line.event === "model.call") {
+      if (line.ok !== true) {
+        if (line.timedOut === true) c.modelTimeouts++;
+        else c.modelErrors++;
+      }
+      c.inputTokens += Number(line.inputTokens ?? 0);
+      c.outputTokens += Number(line.outputTokens ?? 0);
+    } else if (line.event === "tool.call") {
+      c.toolCalls++;
+      if (line.structureOk === true) c.toolStructureOk++;
+    } else if (line.event === "repair.round") {
+      c.repairRounds++;
+    } else if (line.event === "validator.run") {
+      c.violationsBlocked += Number(line.violations ?? 0);
+    }
+  }
+
+  private totals(): Totals {
+    const c = this.count;
+    const sorted = [...this.planTimes].sort((a, b) => a - b);
+    const at = (q: number) => sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)] ?? null;
+    const spend =
+      (c.inputTokens * this.pricing.inputUsdPerMTok +
+        c.outputTokens * this.pricing.outputUsdPerMTok) /
+      1_000_000;
+    return {
+      since: this.since,
+      plans: c.plans,
+      plansPerHour: [...this.perHour].map(([hour, plans]) => ({ hour, plans })),
+      planSeconds: { p50: at(0.5), p90: at(0.9) },
+      toolCalls: c.toolCalls,
+      toolStructureOkRate: c.toolCalls ? c.toolStructureOk / c.toolCalls : null,
+      repairRounds: c.repairRounds,
+      violationsBlocked: c.violationsBlocked,
+      stoppedByLimit: { toolCalls: c.stoppedByToolCalls, seconds: c.stoppedBySeconds },
+      modelErrors: c.modelErrors,
+      modelTimeouts: c.modelTimeouts,
+      inputTokens: c.inputTokens,
+      outputTokens: c.outputTokens,
+      estimatedSpendUsd: Number(spend.toFixed(6)),
+      spendCapUsd: this.pricing.monthlyCapUsd,
+    };
+  }
 
   /** Pass this as one of the sinks `logEvent` fans out to (see `attachMetrics`). */
   readonly record = (line: LogLine): void => {
+    this.total(line);
     if (line.event === "run.end") {
       const ok = Number(line.violations ?? 0) === 0;
       this.runs.push({ id: line.id, at: Date.now(), seconds: Number(line.seconds ?? 0), ok });
@@ -79,6 +199,7 @@ export class Metrics {
     const p95Seconds = this.p95(this.runs.map((r) => r.seconds));
     const okRate = this.rate(this.modelCalls.map((c) => c.ok));
     return {
+      totals: this.totals(),
       runs: { windowSize: this.runs.length, successRate, p95Seconds },
       modelCalls: { windowSize: this.modelCalls.length, okRate },
       alerts: this.alertStates(successRate, p95Seconds, okRate),
@@ -135,8 +256,11 @@ export class Metrics {
 }
 
 /** Fans a Deps.log sink out to both the original sink and a fresh Metrics instance. */
-export function attachMetrics(base: LogSink | undefined): { log: LogSink; metrics: Metrics } {
-  const metrics = new Metrics(base);
+export function attachMetrics(
+  base: LogSink | undefined,
+  pricing?: Pricing,
+): { log: LogSink; metrics: Metrics } {
+  const metrics = new Metrics(base, pricing);
   const log: LogSink = (line) => {
     base?.(line);
     metrics.record(line);

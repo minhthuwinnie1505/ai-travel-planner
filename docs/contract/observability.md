@@ -10,14 +10,14 @@ else `RENDER_GIT_COMMIT`, else `"unknown"`.
 One JSON object per line on stdout. Every line has `time` (ISO 8601 UTC), `level` (`info`, `warn`, `error`),
 `service`, `id` and `event`. All lines of one agent run have the run id as `id`.
 
-| event           | fields                                                                      |
-| --------------- | --------------------------------------------------------------------------- |
-| `run.start`     | `kind`, `groupId`, `model`                                                  |
-| `model.call`    | `call`, `ms`, `ok`, `model`, `inputTokens`, `outputTokens`                  |
-| `tool.call`     | `seq`, `tool`, `ms`, `structureOk`, `ok`                                    |
-| `repair.round`  | `round`, `rules`                                                            |
-| `run.end`       | `seconds`, `modelCalls`, `toolCalls`, `repairRounds`, `violations`, `limit` |
-| `validator.run` | `stage` (`draft` or `save`), `planId`, `violations`, `rules`                |
+| event           | fields                                                                              |
+| --------------- | ----------------------------------------------------------------------------------- |
+| `run.start`     | `kind`, `groupId`, `model`                                                          |
+| `model.call`    | `call`, `ms`, `ok`, `timedOut`, `model`, `inputTokens`, `outputTokens`              |
+| `tool.call`     | `seq`, `tool`, `ms`, `structureOk`, `ok`                                            |
+| `repair.round`  | `round`, `rules`                                                                    |
+| `run.end`       | `kind`, `seconds`, `modelCalls`, `toolCalls`, `repairRounds`, `violations`, `limit` |
+| `validator.run` | `stage` (`draft` or `save`), `planId`, `violations`, `rules`                        |
 
 A `validator.run` line has the id of the schedule run that made the plan.
 
@@ -32,11 +32,20 @@ line's own fields). `200`:
 {
   "service": "ai-travel-planner",
   "commit": "<hash>",
+  "totals": { "plans": 0, "estimatedSpendUsd": 0, "spendCapUsd": null },
   "runs": { "windowSize": 0, "successRate": null, "p95Seconds": null },
   "modelCalls": { "windowSize": 0, "okRate": null },
   "alerts": [{ "name": "run-success-rate-low", "firing": false, "detail": "..." }]
 }
 ```
+
+`totals` counts since the process started (a restart resets it): `since`, `plans` (`run.end` lines with
+`kind: "schedule"`), `plansPerHour` (UTC hours, last 48 with a plan), `planSeconds` (`p50`, `p90`, last 500
+plans), `toolCalls`, `toolStructureOkRate`, `repairRounds`, `violationsBlocked` (summed over
+`validator.run`), `stoppedByLimit` (`toolCalls`, `seconds`), `modelErrors`, `modelTimeouts`, `inputTokens`,
+`outputTokens`, `estimatedSpendUsd` and `spendCapUsd`. The spend is tokens times
+`MODEL_PRICE_INPUT_USD_PER_MTOK` and `MODEL_PRICE_OUTPUT_USD_PER_MTOK` (defaults 0.30 and 2.50): an
+estimate, not the provider's bill. The cap is `MODEL_MONTHLY_SPEND_CAP_USD`, or `null`.
 
 `runs` is the trailing window (last 20 `run.end` lines): `successRate` is the share with
 `violations === 0`; `modelCalls` is the trailing window (last 50 `model.call` lines): `okRate` is the

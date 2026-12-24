@@ -4,7 +4,7 @@ import type { Clock, Limits, Model } from "./agent.js";
 import { authenticate, loginHandler, logoutHandler } from "./auth.js";
 import { EMPTY_DATASET, type Dataset, type Holiday } from "./data.js";
 import { stdoutSink, type LogSink } from "./log.js";
-import { attachMetrics } from "./metrics.js";
+import { attachMetrics, pricingFromEnv } from "./metrics.js";
 import {
   createGroupHandler,
   getGroupHandler,
@@ -89,7 +89,7 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   const deps: Deps = { ...DEFAULT_DEPS, ...overrides };
   // Every event any handler logs through deps.log also feeds the in-process SLO/alert tracker
   // (docs/observability/slo.md), without changing what callers pass to logEvent.
-  const { log, metrics } = attachMetrics(deps.log);
+  const { log, metrics } = attachMetrics(deps.log, pricingFromEnv(process.env));
   deps.log = log;
   const userOf = (req: Request) => authenticate(req, store, deps.devAuth);
   const app = express();
