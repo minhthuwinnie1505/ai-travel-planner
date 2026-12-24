@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomUUID } from "node:crypto";
 /**
  * Times the agent-mode flow (propose -> confirm -> save) for a fixed set of requests, against a
  * running instance of this app — local dev or the deployed service, your choice via --base-url.
@@ -40,12 +41,13 @@ if (!username || !password) {
   process.exit(1);
 }
 
-async function call(method, path, token, body) {
+async function call(method, path, token, body, extraHeaders = {}) {
   const res = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...extraHeaders,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -83,7 +85,13 @@ async function main() {
         removed: [],
       });
       violations = confirmed.violations?.length ?? 0;
-      await call("POST", `/plans/${confirmed.id}/save`, token, undefined);
+      await call(
+        "POST",
+        `/plans/${confirmed.id}/save`,
+        token,
+        { confirmed: true },
+        { "Idempotency-Key": randomUUID() },
+      );
       saved = true;
     } catch (e) {
       note = String(e).replaceAll(",", ";").replaceAll("\n", " ");

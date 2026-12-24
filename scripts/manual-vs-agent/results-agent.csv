@@ -1,0 +1,5 @@
+id,date,scheduleRunId,shortlistSeconds,scheduleSeconds,toolCalls,repairRounds,violations,limit,saved,note
+s01,2026-12-24,run_5_bdf5d07e,14.918,80.556,12,0,0,tool_calls,false,"script hit 502 agent-failed (12 tool calls); real run logged on Render"
+s02,2026-12-24,run_9_012a9a97,7.211,42.155,12,1,0,,false,"schedule valid (violations=0); script omitted Idempotency-Key header on Save (fixed in same PR)"
+s03,2026-12-24,run_14_08ee065c,62.795,34.335,12,2,0,,false,"schedule valid (violations=0); script omitted Idempotency-Key header on Save (fixed in same PR)"
+s04,2026-12-24,run_19_e0e79e3a,81.186,15.499,12,0,0,tool_calls,false,"stopped client run before s05 to avoid wasting quota on missing Idempotency-Key bug; real run logged on Render"
