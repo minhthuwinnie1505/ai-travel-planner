@@ -60,3 +60,35 @@ export function parseStops(raw: unknown): ParsedStops {
     error: r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
   };
 }
+
+const hhmm = (m: number) =>
+  `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/**
+ * Makes the model's times feasible: a stop that overlaps the previous one, or leaves too little
+ * travel time, starts later and keeps its length. A moved stop that `fits` refuses is dropped,
+ * unless `keep` says it must stay (the validator then reports it). Untimed input is left alone.
+ */
+export function retimeStops(
+  stops: Stop[],
+  travel: (fromId: string, toId: string) => number,
+  fits: (stop: Stop) => boolean,
+  keep: (stop: Stop) => boolean,
+): Stop[] {
+  if (stops.some((s) => !time.safeParse(s.start).success || !time.safeParse(s.end).success))
+    return stops;
+  const out: Stop[] = [];
+  for (const s of [...stops].sort((a, b) => toMin(a.start) - toMin(b.start))) {
+    const length = toMin(s.end) - toMin(s.start);
+    const prev = out[out.length - 1];
+    const earliest = prev ? toMin(prev.end) + travel(prev.placeId, s.placeId) : 0;
+    if (length <= 0 || toMin(s.start) >= earliest) {
+      out.push(s);
+      continue;
+    }
+    const moved = { ...s, start: hhmm(earliest), end: hhmm(earliest + length) };
+    if (earliest + length < 24 * 60 && fits(moved)) out.push(moved);
+    else if (keep(s)) out.push(s);
+  }
+  return out;
+}
