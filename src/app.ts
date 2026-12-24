@@ -27,6 +27,18 @@ import { placeHandler, searchHandler } from "./placesApi.js";
 import { getMeHandler, putInterestsHandler } from "./profile.js";
 import { ProblemError, sendProblem } from "./problem.js";
 import { addReportHandler, getReportsHandler } from "./reports.js";
+import {
+  addCommentHandler,
+  approvePostHandler,
+  createPostHandler,
+  getPostHandler,
+  likePostHandler,
+  listPostsHandler,
+  myPostsHandler,
+  pendingPostsHandler,
+  rejectPostHandler,
+  unlikePostHandler,
+} from "./posts.js";
 import { savePlanHandler } from "./savePlan.js";
 import type { RunRecord, Store } from "./store.js";
 import {
@@ -166,6 +178,17 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.post("/plans/:planId/save", wrap(savePlanHandler(store, deps, userOf)));
   app.post("/plans/:id/reports", wrap(addReportHandler(store, deps, userOf)));
   app.get("/plans/:id/reports", wrap(getReportsHandler(store, userOf)));
+
+  app.post("/posts", wrap(createPostHandler(store, deps.dataset, userOf)));
+  app.get("/posts", wrap(listPostsHandler(store, userOf)));
+  app.get("/posts/pending", wrap(pendingPostsHandler(store, userOf)));
+  app.get("/me/posts", wrap(myPostsHandler(store, userOf)));
+  app.get("/posts/:id", wrap(getPostHandler(store, userOf)));
+  app.post("/posts/:id/approve", wrap(approvePostHandler(store, userOf)));
+  app.post("/posts/:id/reject", wrap(rejectPostHandler(store, userOf)));
+  app.post("/posts/:id/like", wrap(likePostHandler(store, userOf)));
+  app.post("/posts/:id/unlike", wrap(unlikePostHandler(store, userOf)));
+  app.post("/posts/:id/comments", wrap(addCommentHandler(store, userOf)));
 
   app.use((_req, _res, next) => {
     next(new ProblemError(404, "route-not-found", "Route not found", "No such route."));

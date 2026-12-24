@@ -9,6 +9,8 @@ export interface User {
   email: string;
   passwordHash: string;
   interests: string[];
+  /** Set only from server configuration (SEED_ADMIN_IDS), never from a client value. */
+  isAdmin?: boolean;
 }
 
 export interface Group {
@@ -89,6 +91,26 @@ export interface Review {
   at: string;
 }
 
+export interface Comment {
+  id: string;
+  authorId: string;
+  text: string;
+  at: string;
+}
+
+/** PA#5 scope item 9. A "promo" post is invisible to anyone but its author and an admin until approved. */
+export interface Post {
+  id: string;
+  authorId: string;
+  kind: "moment" | "promo";
+  text: string;
+  placeId?: string;
+  status: "visible" | "pending_approval" | "rejected";
+  likedBy: Set<string>;
+  comments: Comment[];
+  createdAt: string;
+}
+
 export interface IdempotencyRecord {
   bodyHash: string;
   responseBody: unknown;
@@ -155,6 +177,7 @@ export class Store {
   readonly checkIns: CheckIn[] = [];
   readonly reviews: Review[] = [];
   readonly reports: StopReport[] = [];
+  readonly posts: Post[] = [];
   readonly runs: RunRecord[] = [];
   readonly activeAgentUsers = new Set<string>();
   private counter = 0;
@@ -173,6 +196,7 @@ export class Store {
     email: string;
     password: string;
     interests: string[];
+    isAdmin?: boolean;
   }): void {
     this.users.set(u.id, {
       id: u.id,
@@ -180,6 +204,7 @@ export class Store {
       email: u.email,
       passwordHash: hashPassword(u.password),
       interests: u.interests,
+      isAdmin: u.isAdmin,
     });
   }
 

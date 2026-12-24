@@ -11,6 +11,7 @@ for (const u of config.seedUsers) {
     email: `${u.id}@example.invalid`,
     password: u.password,
     interests: [],
+    isAdmin: config.adminIds.includes(u.id),
   });
 }
 createApp(store, config.deps).listen(config.port, () => {
