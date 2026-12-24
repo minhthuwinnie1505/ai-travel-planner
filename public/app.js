@@ -144,6 +144,7 @@ const TABS = [
   ["group", "Nhóm"],
   ["plan", "Lập kế hoạch"],
   ["visits", "Đã ghé thăm"],
+  ["posts", "Bài đăng"],
 ];
 
 function go(tab) {
@@ -1287,6 +1288,8 @@ async function renderDraft(root) {
 
       d.stops.map(stopCard),
 
+      reportList(d.plan.id),
+
       h(
         "div",
         { class: "row" },
@@ -1421,6 +1424,38 @@ async function renderSaved(root) {
   }
 }
 
+// Danh sách báo cáo của lịch trình này, kèm mã lượt chạy để tìm trong log.
+function reportList(planId) {
+  const box = h("div");
+
+  return h(
+    "div",
+    {},
+    h(
+      "button",
+      {
+        type: "button",
+        onclick: act(async () => {
+          const { reports } = await api("GET", `/plans/${encodeURIComponent(planId)}/reports`);
+          box.replaceChildren(
+            ...(reports.length === 0
+              ? [h("p", { class: "muted" }, "Chưa có báo cáo nào.")]
+              : reports.map((r) =>
+                  h(
+                    "p",
+                    {},
+                    `${r.placeId} · ${r.kind === "closed" ? "Đã đóng cửa" : "Giá sai"} · ${r.userId} · log id: ${r.runId}`,
+                  ),
+                )),
+          );
+        }),
+      },
+      "Xem danh sách báo cáo",
+    ),
+    box,
+  );
+}
+
 // ---------- Đã ghé thăm (want-to-go, check-in, bản đồ các chuyến thăm) ----------
 
 async function viewVisits(root) {
@@ -1471,12 +1506,159 @@ async function viewVisits(root) {
   );
 }
 
+// ---------- Bài đăng (khoảnh khắc, quảng bá chờ duyệt, thích, bình luận) ----------
+
+const STATUS_LABELS = {
+  visible: "Đang hiển thị",
+  pending_approval: "Chờ admin duyệt",
+  rejected: "Bị từ chối",
+};
+
+const postHead = (p) =>
+  h(
+    "p",
+    {},
+    h("strong", {}, p.authorId),
+    ` · ${p.kind === "promo" ? "Quảng bá" : "Khoảnh khắc"}`,
+    p.placeId ? ` · ${p.placeId}` : "",
+    ` · ${new Date(p.createdAt).toLocaleString("vi-VN")}`,
+  );
+
+function postCard(p) {
+  const comment = h("input", { maxlength: 300, "aria-label": "Bình luận", required: true });
+  const path = `/posts/${encodeURIComponent(p.id)}`;
+
+  return h(
+    "div",
+    { class: "card" },
+    postHead(p),
+    h("p", {}, p.text),
+    h(
+      "button",
+      {
+        type: "button",
+        disabled: !state.userId,
+        onclick: act(async () => {
+          await api("POST", `${path}/${p.likedByMe ? "unlike" : "like"}`);
+          render();
+        }),
+      },
+      `${p.likedByMe ? "Bỏ thích" : "Thích"} (${p.likeCount})`,
+    ),
+    p.comments.map((c) => h("p", { class: "muted" }, `${c.authorId}: ${c.text}`)),
+    state.userId
+      ? h(
+          "form",
+          {
+            class: "row",
+            onsubmit: act(async () => {
+              await api("POST", `${path}/comments`, { text: comment.value });
+              render();
+            }),
+          },
+          comment,
+          h("button", {}, "Gửi bình luận"),
+        )
+      : null,
+  );
+}
+
+function newPostForm() {
+  const kind = h(
+    "select",
+    {},
+    h("option", { value: "moment" }, "Khoảnh khắc"),
+    h("option", { value: "promo" }, "Quảng bá (cần duyệt)"),
+  );
+  const text = h("textarea", { maxlength: 500, rows: 3, required: true });
+  const place = h("input", { placeholder: "Ví dụ: p001" });
+
+  return h(
+    "form",
+    {
+      class: "card",
+      onsubmit: act(async () => {
+        const placeId = place.value.trim();
+        const post = await api("POST", "/posts", {
+          kind: kind.value,
+          text: text.value,
+          ...(placeId ? { placeId } : {}),
+        });
+        await render();
+        say(post.status === "visible" ? "Đã đăng." : "Đã gửi, đang chờ duyệt.", true);
+      }),
+    },
+    field("Loại bài", kind),
+    field("Nội dung", text),
+    field("Mã địa điểm (không bắt buộc)", place),
+    h("button", { class: "primary" }, "Đăng bài"),
+  );
+}
+
+const moderateButton = (p, decision, label) =>
+  h(
+    "button",
+    {
+      type: "button",
+      onclick: act(async () => {
+        await api("POST", `/posts/${encodeURIComponent(p.id)}/${decision}`);
+        render();
+      }),
+    },
+    label,
+  );
+
+async function viewPosts(root) {
+  const { posts } = await api("GET", "/posts");
+  root.append(h("h2", {}, "Bài đăng"));
+
+  if (state.userId) {
+    const [me, mine] = await Promise.all([api("GET", "/me"), api("GET", "/me/posts")]);
+    root.append(newPostForm());
+
+    if (me.isAdmin) {
+      const pending = (await api("GET", "/posts/pending")).posts;
+      root.append(
+        h("h3", {}, "Chờ duyệt"),
+        ...(pending.length === 0
+          ? [h("p", { class: "muted" }, "Không có bài nào chờ duyệt.")]
+          : pending.map((p) =>
+              h(
+                "div",
+                { class: "card" },
+                postHead(p),
+                h("p", {}, p.text),
+                moderateButton(p, "approve", "Duyệt"),
+                moderateButton(p, "reject", "Từ chối"),
+              ),
+            )),
+      );
+    }
+
+    const hidden = mine.posts.filter((p) => p.status !== "visible");
+    if (hidden.length) {
+      root.append(
+        h("h3", {}, "Bài của bạn chưa hiển thị"),
+        ...hidden.map((p) => h("p", { class: "card" }, `${STATUS_LABELS[p.status]}: ${p.text}`)),
+      );
+    }
+  }
+
+  root.append(
+    h("h3", {}, "Bảng tin"),
+    ...(posts.length === 0
+      ? [h("p", { class: "muted" }, "Chưa có bài đăng nào.")]
+      : posts.map(postCard)),
+  );
+}
+
 const views = {
   search: viewSearch,
   interests: viewInterests,
   group: viewGroup,
   plan: viewPlan,
   visits: viewVisits,
+  posts: viewPosts,
 };
 
 async function render() {
