@@ -139,3 +139,65 @@
   `test/security-hardening.test.ts` (TS2345). The fields were made optional; that test was not edited.
 - **Rejected:** logging tool arguments or the tool name exactly as the model sent it, because model text could carry
   personal data into a log line.
+
+## Entry 12: PA#5 scope items — manual mode, visits, editing together, reports, photos
+
+- **Tool:** Claude (Claude Code session, 22 to 24 December 2026).
+- **Used for:** `createManualPlanHandler` (scope item 6, `POST /groups/{id}/plans/manual`, reusing the existing
+  `PUT /plans/{id}/stops` and `POST /plans/{id}/save` rather than a new validator path); want-to-go, check-in and
+  review (scope item 3, `src/visits.ts`); an invited co-editor plus optimistic concurrency on draft plans (scope
+  item 7, `POST /plans/{id}/editors`, `version`/`409 edit-conflict` on `PUT /stops`); reporting a stop as closed or
+  wrongly priced, linked to its run's log by id (scope item 8, `src/reports.ts`); and photo credit metadata plus a
+  map link on the place detail page (scope item 1, `images`/`mapUrl` on `GET /places/{id}`).
+- **Changed:** `test/reports.test.ts`'s first draft had an unused `const api = mkApi();` (shadowed by a separately
+  created `logged` instance used for the actual calls) and an `any`-typed `.find` callback; both were ESLint/
+  TypeScript errors, fixed by removing the unused variable and importing `LogLine` so the array's own type covers
+  the callback — the test's assertions were not changed. `public/app.js`'s first draft of the report button used
+  `window.prompt(...)`, which this project's ESLint config does not recognise as a global in that file (only
+  `globalThis` is declared); changed to `globalThis.prompt(...)`.
+- **Rejected:** an interactive map widget for "map of visits" (scope item 3) and for the place detail page (scope
+  item 1) — the app's CSP is `default-src 'none'` with `img-src 'self' data:'`, and the shared dataset ships photo
+  _metadata_ (author, license, a Wikimedia Commons page) but not the image files themselves
+  (`data/shared/README.md`), so there is nothing to embed without either loosening the CSP to fetch third-party
+  images at request time or shipping binaries this repository does not have. A plain visits list/table and an
+  outbound OpenStreetMap link were used instead, and a place with no licensed photo gets the category placeholder
+  the dataset's own README asks for, rather than a blank space.
+- **Evidence:** `test/manualPlan.test.ts`, `test/visits.test.ts`, `test/editingTogether.test.ts`,
+  `test/reports.test.ts`, `test/places.api.test.ts` (the two new tests on `images`/`mapUrl`); `npm run check` green
+  (385 tests) after each feature.
+
+## Entry 13: PA#5 observability — SLO, dashboard, alerting
+
+- **Tool:** Claude (23 December 2026).
+- **Used for:** `src/metrics.ts` (an in-process tracker fed by the same `LogLine`s `deps.log` already emits, never a
+  separate read of stdout), `GET /ops/dashboard` and `GET /ops/alerts`, and `docs/observability/slo.md` /
+  `docs/observability/dashboard.md`.
+- **Changed:** nothing corrected after the fact; the one design decision worth recording is that alerts are
+  evaluated only once a trailing window has at least 5 samples (`MIN_SAMPLES_BEFORE_ALERTING`), so a redeploy with
+  one bad run does not immediately page.
+- **Rejected:** a separate always-on background process polling the log stream — the tracker is a plain function
+  fed inline by `deps.log`, with no timer and no extra process to keep alive on a free hosting tier. Also rejected:
+  claiming a historical/trend dashboard — `docs/observability/dashboard.md` says plainly that `/ops/dashboard` is a
+  trailing-window snapshot, nothing older, and that a real trend view would need shipping logs to an external sink
+  (out of scope here).
+- **Evidence:** `test/metrics.test.ts` (drives the tracker past each alert threshold and back, asserting
+  `alert.fired`/`alert.resolved` log exactly on the transition); `test/observability.test.ts`'s two new cases on
+  `/ops/dashboard` and `/ops/alerts`.
+
+## Entry 14: PA#5 post-mortem and manual-vs-agent harness
+
+- **Tool:** Claude (23 to 24 December 2026).
+- **Used for:** `docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md` (written from `PA4.md` §1 and the actual
+  commit/PR history — `e781078`, `276aeab`, `3245d07`, `7e7fed0`, pull requests #21 and #23 — not a hypothetical
+  incident); `docs/manual-vs-agent.md` and `scripts/manual-vs-agent/run-agent-timing.mjs` for criterion 4.
+- **Changed:** nothing in existing code; these are new docs/scripts.
+- **Rejected:** inventing a fictitious incident for the post-mortem when a real, already fully evidenced one
+  (the PA#4 429 quota exhaustion) was available in the repository's own history. Also rejected: running
+  `run-agent-timing.mjs` from this session, or fabricating its output — it calls the real model, which this
+  sandboxed environment cannot reach, and "calling a real model to make a number look filled in" is exactly the
+  kind of shortcut `docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md` and PA4.md's own quota caution argue
+  against. The manual-mode half needs a real person at the keyboard regardless, so both halves of this comparison
+  are left for Thư/Luật to run before submission, with the script and protocol ready to go.
+- **Evidence:** `docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md`'s timeline table cites the exact commit
+  hashes and CI run ids it is built from; `scripts/manual-vs-agent/requests.json` and `results-manual.csv` (empty
+  template) are committed alongside the script.
