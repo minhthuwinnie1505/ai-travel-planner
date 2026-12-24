@@ -136,6 +136,189 @@ async function placeDetail(id) {
   return details.get(id);
 }
 
+let allPlacesCache = null;
+
+async function loadAllPlaces() {
+  if (!allPlacesCache) {
+    const { places } = await api("GET", "/places");
+    allPlacesCache = places;
+  }
+
+  return allPlacesCache;
+}
+
+function normalizeText(s) {
+  return String(s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .trim();
+}
+
+function filterPlaces(places, query, limit = 10) {
+  const q = normalizeText(query);
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const scored = [];
+
+  for (const p of places) {
+    const idNorm = normalizeText(p.id);
+    const nameNorm = normalizeText(p.name);
+    const hay = normalizeText(`${p.id} ${p.name} ${p.type} ${typeLabel(p.type)} ${p.district}`);
+
+    if (!tokens.every((t) => hay.includes(t))) continue;
+
+    let rank = 3;
+    if (q && idNorm === q) rank = 0;
+    else if (q && nameNorm.startsWith(q)) rank = 1;
+    else if (q && nameNorm.includes(q)) rank = 2;
+
+    scored.push({ place: p, rank, name: nameNorm });
+  }
+
+  scored.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  return scored.slice(0, limit).map((x) => x.place);
+}
+
+function nextStopSlot(stops) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmtMin = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+  if (!stops.length) return { start: "09:00", end: "10:00" };
+
+  const last = stops[stops.length - 1];
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(last?.end ?? ""));
+  if (!m) return { start: "09:00", end: "10:00" };
+
+  const startMin = Math.min(Number(m[1]) * 60 + Number(m[2]) + 30, 21 * 60);
+  const endMin = Math.min(startMin + 60, 22 * 60);
+  return { start: fmtMin(startMin), end: fmtMin(endMin) };
+}
+
+function placePicker({ id, placeholder, onPick } = {}) {
+  const input = h("input", {
+    id,
+    type: "text",
+    autocomplete: "off",
+    placeholder,
+    role: "combobox",
+    "aria-autocomplete": "list",
+    "aria-expanded": "false",
+  });
+  const list = h("div", { class: "place-suggestions", role: "listbox", hidden: true });
+  const el = h("div", { class: "place-picker" }, input, list);
+
+  let selectedId = "";
+  let matches = [];
+  let activeIdx = -1;
+
+  const hide = () => {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    activeIdx = -1;
+  };
+
+  const renderList = () => {
+    if (!matches.length) {
+      list.replaceChildren(h("p", { class: "place-empty muted" }, "Không tìm thấy địa điểm."));
+    } else {
+      list.replaceChildren(
+        ...matches.map((p, idx) =>
+          h(
+            "button",
+            {
+              type: "button",
+              role: "option",
+              class: idx === activeIdx ? "place-option active" : "place-option",
+              "aria-selected": idx === activeIdx ? "true" : "false",
+              onmousedown: (e) => {
+                e.preventDefault();
+                pick(p);
+              },
+            },
+            h("strong", {}, p.name),
+            h("span", { class: "muted" }, `Mã ${p.id} · ${typeLabel(p.type)} · ${p.district}`),
+          ),
+        ),
+      );
+    }
+
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  };
+
+  const pick = (p) => {
+    selectedId = p.id;
+    hide();
+    if (onPick) {
+      input.value = "";
+      selectedId = "";
+      onPick(p);
+    } else {
+      input.value = `${p.id} — ${p.name}`;
+    }
+  };
+
+  const refresh = act(async () => {
+    const places = await loadAllPlaces();
+    matches = filterPlaces(places, input.value);
+    activeIdx = matches.length ? 0 : -1;
+    renderList();
+  });
+
+  input.addEventListener("focus", refresh);
+  input.addEventListener("input", () => {
+    selectedId = "";
+    refresh();
+  });
+  input.addEventListener("blur", hide);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      hide();
+      return;
+    }
+
+    if (list.hidden || !matches.length) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      activeIdx = (activeIdx + 1) % matches.length;
+      renderList();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      activeIdx = (activeIdx - 1 + matches.length) % matches.length;
+      renderList();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pick(matches[activeIdx >= 0 ? activeIdx : 0]);
+    }
+  });
+
+  const resolveId = () => {
+    if (selectedId) return selectedId;
+    const raw = input.value.trim();
+    if (!raw) return "";
+
+    if (allPlacesCache) {
+      const lead = raw.split(/\s+[—-]\s+|\s+/)[0];
+      const exact = allPlacesCache.find((p) => p.id.toLowerCase() === lead.toLowerCase());
+      if (exact) return exact.id;
+
+      const best = filterPlaces(allPlacesCache, raw, 1);
+      if (best.length) return best[0].id;
+    }
+
+    return raw;
+  };
+
+  const clear = () => {
+    selectedId = "";
+    input.value = "";
+    hide();
+  };
+
+  return { el, input, resolveId, clear };
+}
+
 // ---------- Thanh điều hướng ----------
 
 const TABS = [
@@ -1245,6 +1428,24 @@ async function renderDraft(root) {
     );
   };
 
+  const addStop = act(async (rawId) => {
+    const placeId = String(rawId ?? "").trim();
+    if (!placeId) return;
+
+    await placeDetail(placeId); // throws a clear error for an unknown id, before adding it
+
+    const { start, end } = nextStopSlot(d.stops);
+    d.stops.push({ placeId, start, end, items: [] });
+
+    render();
+  });
+
+  const stopPicker = placePicker({
+    id: "new-stop-place",
+    placeholder: "Gõ tên địa điểm, loại, quận hoặc mã (vd: Dinh Độc Lập, cafe, p001)…",
+    onPick: (p) => addStop(p.id),
+  });
+
   root.append(
     h(
       "section",
@@ -1295,26 +1496,13 @@ async function renderDraft(root) {
         "div",
         { class: "row" },
 
-        h("input", {
-          id: "new-stop-place",
-          placeholder: "Mã địa điểm (xem ở tab Tìm kiếm)",
-          size: 24,
-        }),
+        stopPicker.el,
 
         h(
           "button",
           {
             type: "button",
-            onclick: act(async () => {
-              const placeId = $("#new-stop-place").value.trim();
-              if (!placeId) return;
-
-              await placeDetail(placeId); // throws a clear error for an unknown id, before adding it
-
-              d.stops.push({ placeId, start: "09:00", end: "10:00", items: [] });
-
-              render();
-            }),
+            onclick: () => addStop(stopPicker.resolveId()),
           },
           "Thêm điểm dừng",
         ),
@@ -1572,14 +1760,17 @@ function newPostForm(isBusiness) {
     isBusiness ? h("option", { value: "promo" }, "Quảng bá (doanh nghiệp, cần duyệt)") : null,
   );
   const text = h("textarea", { maxlength: 500, rows: 3, required: true });
-  const place = h("input", { placeholder: "Ví dụ: p001" });
+  const place = placePicker({
+    placeholder: "Gõ tên hoặc mã địa điểm (không bắt buộc)…",
+  });
 
   return h(
     "form",
     {
       class: "card",
       onsubmit: act(async () => {
-        const placeId = place.value.trim();
+        await loadAllPlaces().catch(() => null);
+        const placeId = place.resolveId();
         const post = await api("POST", "/posts", {
           kind: kind.value,
           text: text.value,
@@ -1591,7 +1782,7 @@ function newPostForm(isBusiness) {
     },
     field("Loại bài", kind),
     field("Nội dung", text),
-    field("Mã địa điểm (không bắt buộc)", place),
+    field("Địa điểm (không bắt buộc)", place.el),
     h("button", { class: "primary" }, "Đăng bài"),
   );
 }
