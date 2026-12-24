@@ -12,6 +12,8 @@ export interface Config {
   port: number;
   deps: Partial<Deps>;
   seedUsers: { id: string; password: string }[];
+  /** Seeded user ids with admin rights (post moderation, PA#5 scope item 9). Server config only — never a client claim. */
+  adminIds: string[];
 }
 
 /**
@@ -92,6 +94,10 @@ export function loadConfig(env: Env): Config {
   return {
     port: Number(env.PORT || 3000),
     seedUsers: parseSeedUsers(env.SEED_USERS),
+    adminIds: (env.SEED_ADMIN_IDS || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
     deps: {
       dataset,
       holidays,
@@ -100,6 +106,7 @@ export function loadConfig(env: Env): Config {
       // The deployment never accepts the development X-User-Id sign-in,
       // whatever DEV_AUTH says.
       devAuth: !production,
+      commit: env.GIT_COMMIT || env.RENDER_GIT_COMMIT || "unknown",
     },
   };
 }

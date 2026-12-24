@@ -6,7 +6,7 @@ describe("my interests", () => {
   it("starts with what the account has, and GET /me never shows a name or an email", async () => {
     const r = await mkApi().as("linh").get("/me");
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ id: "linh", interests: ["coffee"] });
+    expect(r.body).toEqual({ id: "linh", interests: ["coffee"], isAdmin: false });
   });
 
   it("replaces the list, trims, removes duplicates", async () => {

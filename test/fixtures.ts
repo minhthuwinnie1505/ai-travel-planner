@@ -21,6 +21,7 @@ export function mkPlace(over: Partial<Place> & { id: string }): Place {
     menu: [{ id: `${over.id}_a`, name: "Item A", price: 50_000 }],
     outdoor: false,
     description: "fixture",
+    images: [],
     ...over,
   };
 }

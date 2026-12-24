@@ -9,6 +9,8 @@ export interface User {
   email: string;
   passwordHash: string;
   interests: string[];
+  /** Set only from server configuration (SEED_ADMIN_IDS), never from a client value. */
+  isAdmin?: boolean;
 }
 
 export interface Group {
@@ -49,6 +51,64 @@ export interface Plan {
   stops?: Stop[];
   warning?: Warning | null;
   proposalId?: string;
+  /** The schedule run that made the plan, to join its log lines. */
+  runId?: string;
+  /** "manual": built by a person with no agent call (PA#5 scope item 6). Missing means "agent". */
+  mode?: "agent" | "manual";
+  /** Members the owner invited to edit this draft together (PA#5 scope item 7). The owner is always one. */
+  editorIds?: string[];
+  /** Bumped on every accepted PUT /plans/:id/stops; a stale `version` on that call is a conflict, not an overwrite. */
+  version?: number;
+}
+
+/** One visit to a place by one member, for PA#5 scope item 3 ("the map of visits"). */
+export interface CheckIn {
+  id: string;
+  userId: string;
+  placeId: string;
+  at: string;
+}
+
+/** A stop reported as closed or wrongly priced (PA#5 scope item 8), linked to its run's log by `runId`. */
+export interface StopReport {
+  id: string;
+  planId: string;
+  runId: string;
+  placeId: string;
+  kind: "closed" | "wrong_price";
+  note?: string;
+  userId: string;
+  at: string;
+}
+
+/** A review is allowed only from a member who has checked in at that place at least once. */
+export interface Review {
+  id: string;
+  userId: string;
+  placeId: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  text: string;
+  at: string;
+}
+
+export interface Comment {
+  id: string;
+  authorId: string;
+  text: string;
+  at: string;
+}
+
+/** PA#5 scope item 9. A "promo" post is invisible to anyone but its author and an admin until approved. */
+export interface Post {
+  id: string;
+  authorId: string;
+  kind: "moment" | "promo";
+  text: string;
+  placeId?: string;
+  status: "visible" | "pending_approval" | "rejected";
+  likedBy: Set<string>;
+  comments: Comment[];
+  createdAt: string;
 }
 
 export interface IdempotencyRecord {
@@ -112,6 +172,12 @@ export class Store {
   readonly proposals = new Map<string, Proposal>();
   readonly plans = new Map<string, Plan>();
   readonly idempotency = new Map<string, IdempotencyRecord>();
+  /** Each member's want-to-go list, by user id. */
+  readonly wantToGo = new Map<string, Set<string>>();
+  readonly checkIns: CheckIn[] = [];
+  readonly reviews: Review[] = [];
+  readonly reports: StopReport[] = [];
+  readonly posts: Post[] = [];
   readonly runs: RunRecord[] = [];
   readonly activeAgentUsers = new Set<string>();
   private counter = 0;
@@ -130,6 +196,7 @@ export class Store {
     email: string;
     password: string;
     interests: string[];
+    isAdmin?: boolean;
   }): void {
     this.users.set(u.id, {
       id: u.id,
@@ -137,6 +204,7 @@ export class Store {
       email: u.email,
       passwordHash: hashPassword(u.password),
       interests: u.interests,
+      isAdmin: u.isAdmin,
     });
   }
 

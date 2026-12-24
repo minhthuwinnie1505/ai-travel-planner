@@ -4,12 +4,13 @@ import type { Deps } from "./app.js";
 import { computeCost } from "./cost.js";
 import type { Forecast } from "./data.js";
 import { memberGroup } from "./groups.js";
+import { logEvent } from "./log.js";
 import { ProblemError } from "./problem.js";
 import { parseStops, type Stop } from "./schedule.js";
 import { weekdayOf } from "./search.js";
 import type { Group, Plan, Proposal, Store } from "./store.js";
 import { scheduleTask, shortlistTask, type AgentRequest } from "./tasks.js";
-import { createTools, type ToolContext } from "./tools.js";
+import { createTools, TOOL_NAMES, type ToolContext } from "./tools.js";
 import { validateSchedule, type Violation } from "./validator.js";
 
 type UserOf = (req: Request) => string;
@@ -20,6 +21,16 @@ const proposalNotFound = () =>
   new ProblemError(404, "proposal-not-found", "Proposal not found", "No such proposal.");
 const planNotFound = (id: string) =>
   new ProblemError(404, "plan-not-found", "Plan not found", `No plan ${id}.`);
+
+/** The backend validator run, under the id of the run that made the plan. */
+export function logValidator(deps: Deps, plan: Plan, stage: "draft" | "save", found: Violation[]) {
+  logEvent(deps.log, plan.runId ?? plan.id, "validator.run", {
+    stage,
+    planId: plan.id,
+    violations: found.length,
+    rules: found.map((v) => String(v.rule ?? v.code)),
+  });
+}
 
 /** The context of one agent run, built from the session and the group: never from the model. */
 export function buildToolContext(
@@ -73,6 +84,10 @@ async function runModel<T>(
   const model = deps.model();
   const startedAt = new Date().toISOString();
   store.activeAgentUsers.add(ctx.userId);
+  const runId = store.nextId("run");
+  const log = (event: string, fields: Record<string, unknown>) =>
+    logEvent(deps.log, runId, event, fields);
+  log("run.start", { kind, groupId: ctx.groupId, model: model.name });
   let result: AgentResult<T>;
   try {
     result = await runAgent({
@@ -81,11 +96,37 @@ async function runModel<T>(
       task,
       limits: deps.limits,
       clock: deps.clock,
+      onEvent: (e) => {
+        if (e.type === "model") {
+          const { type: _type, ...fields } = e;
+          void _type;
+          log("model.call", { ...fields, model: model.name });
+        } else if (e.type === "tool") {
+          // The name and the error come from the model: log only known names and a yes or no.
+          const known = (TOOL_NAMES as readonly string[]).includes(e.name);
+          log("tool.call", {
+            seq: e.seq,
+            tool: known ? e.name : "unknown",
+            ms: e.ms,
+            ok: e.ok,
+            structureOk: known && !e.error?.startsWith("Bad arguments"),
+          });
+        } else {
+          log("repair.round", { round: e.round, rules: e.rules });
+        }
+      },
     });
   } finally {
     store.activeAgentUsers.delete(ctx.userId);
   }
-  const runId = store.nextId("run");
+  log("run.end", {
+    seconds: result.seconds,
+    modelCalls: result.modelCalls,
+    toolCalls: result.toolCalls.length,
+    repairRounds: result.repairRounds,
+    violations: result.violations.length,
+    limit: result.warning?.limit ?? null,
+  });
   store.recordRun({
     id: runId,
     kind,
@@ -188,6 +229,9 @@ export async function planView(
     ownerId: plan.ownerId,
     date: plan.date,
     status: plan.status,
+    mode: plan.mode ?? "agent",
+    version: plan.version ?? 1,
+    editorIds: plan.editorIds ?? [],
     stops,
     spending,
     violations,
@@ -290,9 +334,11 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
     const task = scheduleTask(ctx, request, confirmed, await forecastOf(deps));
     proposal.status = "confirming";
     let result: AgentResult<Stop[]>;
+    let scheduleRunId: string;
     try {
       const run = await runModel(store, deps, "schedule", ctx, task);
       result = run.result;
+      scheduleRunId = run.runId;
     } catch (err) {
       proposal.status = "awaiting_place_confirmation";
       throw err;
@@ -320,8 +366,10 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
       stops: result.draft,
       warning: result.warning,
       proposalId: proposal.id,
+      runId: scheduleRunId,
     };
     store.addPlan(plan);
+    logValidator(deps, plan, "draft", result.violations);
     proposal.status = "confirmed";
     proposal.planId = plan.id;
     res.status(201).json(await planView(store, deps, plan, result.violations));
@@ -338,7 +386,7 @@ export function visiblePlan(store: Store, id: string, userId: string): Plan {
     plan !== undefined &&
     (plan.status === "saved"
       ? plan.memberIds.includes(userId) || inGroup
-      : plan.ownerId === userId);
+      : plan.ownerId === userId || (plan.editorIds ?? []).includes(userId));
   if (!plan || !visible) throw planNotFound(id);
   return plan;
 }
@@ -355,7 +403,8 @@ export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
   return async (req: Request, res: Response): Promise<void> => {
     const userId = userOf(req);
     const plan = visiblePlan(store, String(req.params.id), userId);
-    if (plan.ownerId !== userId) {
+    const isCollaborator = plan.ownerId === userId || (plan.editorIds ?? []).includes(userId);
+    if (!isCollaborator) {
       throw new ProblemError(
         403,
         "not-plan-owner",
@@ -371,10 +420,103 @@ export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
         "A saved plan cannot be edited.",
       );
     }
-    const parsed = parseStops((req.body as Record<string, unknown> | undefined)?.stops);
+    const body = (req.body as Record<string, unknown> | undefined) ?? {};
+    // Two people editing at once (PA5 scope item 7): a stale `version` is a conflict, never a
+    // silent overwrite. A caller that never sends `version` (an older client) keeps the old,
+    // last-write-wins behaviour, so this is additive.
+    const seenVersion = body.version;
+    const currentVersion = plan.version ?? 1;
+    if (seenVersion !== undefined && seenVersion !== currentVersion) {
+      throw new ProblemError(
+        409,
+        "edit-conflict",
+        "Someone else saved a change first",
+        `You were editing version ${String(seenVersion)}, but version ${currentVersion} is now current. ` +
+          "Reload it, redo your change on top, and try again.",
+        { current: await planView(store, deps, plan) },
+      );
+    }
+    const parsed = parseStops(body.stops);
     if (!parsed.ok) throw bad(`invalid_schedule: ${parsed.error}`);
     plan.stops = parsed.stops satisfies Stop[];
+    plan.version = currentVersion + 1;
     res.json(await planView(store, deps, plan));
+  };
+}
+
+/**
+ * POST /plans/:id/editors: the owner invites one more group member to edit this draft together
+ * (PA5 scope item 7). The draft still never reaches the rest of the group before Save.
+ */
+export function addPlanEditorHandler(store: Store, deps: Deps, userOf: UserOf) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const userId = userOf(req);
+    const plan = visiblePlan(store, String(req.params.id), userId);
+    if (plan.ownerId !== userId) {
+      throw new ProblemError(
+        403,
+        "not-plan-owner",
+        "Only the plan owner can edit",
+        "Only the member who created this plan can invite a co-editor.",
+      );
+    }
+    const editorId = (req.body as Record<string, unknown> | undefined)?.userId;
+    if (typeof editorId !== "string" || editorId === "") throw bad("'userId' is required.");
+    if (!plan.memberIds.includes(editorId)) {
+      throw bad("That account is not a member of this plan's group.");
+    }
+    const editors = new Set(plan.editorIds ?? []);
+    editors.add(editorId);
+    plan.editorIds = [...editors];
+    res.json(await planView(store, deps, plan));
+  };
+}
+
+/**
+ * POST /groups/:id/plans/manual: a person starts an empty draft with no agent call (PA#5 scope
+ * item 6; docs/contract/manual-plan.md). Edited with the existing PUT /plans/:id/stops and saved
+ * with the existing POST /plans/:planId/save, so V1-V5 and the Save rules apply unchanged.
+ */
+export function createManualPlanHandler(store: Store, deps: Deps, userOf: UserOf) {
+  return (req: Request, res: Response): void => {
+    const userId = userOf(req);
+    const group = memberGroup(store, String(req.params.id), userId);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const date = body.date;
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw bad("'date' must be YYYY-MM-DD.");
+    }
+    const d = new Date(`${date}T00:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) {
+      throw bad("'date' is not a real date.");
+    }
+    const plan: Plan = {
+      id: store.nextId("p"),
+      ownerId: userId,
+      memberIds: [...group.memberIds],
+      status: "draft",
+      totalCost: 0,
+      groupTotal: group.total,
+      groupId: group.id,
+      date,
+      stops: [],
+      warning: null,
+      mode: "manual",
+    };
+    store.addPlan(plan);
+    logEvent(deps.log, plan.id, "manual.start", { kind: "manual", groupId: group.id });
+    res.status(201).json({
+      id: plan.id,
+      groupId: plan.groupId,
+      ownerId: plan.ownerId,
+      date: plan.date,
+      status: plan.status,
+      mode: plan.mode,
+      stops: plan.stops,
+      spending: { perMember: Object.fromEntries(group.memberIds.map((m) => [m, 0])), total: 0 },
+      violations: [],
+      warning: null,
+    });
   };
 }
 

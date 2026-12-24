@@ -1,0 +1,22 @@
+[
+  {
+    "id": "s01",
+    "date": "2026-12-28",
+    "preferences": ["museum", "history"],
+    "startingPoint": "p001"
+  },
+  { "id": "s02", "date": "2026-12-28", "preferences": ["street_food"], "startingPoint": "p017" },
+  { "id": "s03", "date": "2026-12-29", "preferences": ["shopping"], "startingPoint": "p017" },
+  { "id": "s04", "date": "2026-12-29", "preferences": ["art_culture"], "startingPoint": "p003" },
+  { "id": "s05", "date": "2026-12-30", "preferences": ["park_nature"], "startingPoint": "p001" },
+  { "id": "s06", "date": "2026-12-30", "preferences": ["religious_site"], "startingPoint": "p001" },
+  {
+    "id": "s07",
+    "date": "2026-12-31",
+    "preferences": ["cafe", "nightlife"],
+    "startingPoint": "p017"
+  },
+  { "id": "s08", "date": "2026-12-31", "preferences": ["market"], "startingPoint": "p017" },
+  { "id": "s09", "date": "2027-01-02", "preferences": ["landmark"], "startingPoint": "p001" },
+  { "id": "s10", "date": "2027-01-02", "preferences": ["entertainment"], "startingPoint": "p017" }
+]

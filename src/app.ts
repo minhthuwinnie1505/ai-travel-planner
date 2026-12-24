@@ -3,6 +3,8 @@ import express, { type NextFunction, type Request, type Response } from "express
 import type { Clock, Limits, Model } from "./agent.js";
 import { authenticate, loginHandler, logoutHandler } from "./auth.js";
 import { EMPTY_DATASET, type Dataset, type Holiday } from "./data.js";
+import { stdoutSink, type LogSink } from "./log.js";
+import { attachMetrics } from "./metrics.js";
 import {
   createGroupHandler,
   getGroupHandler,
@@ -12,7 +14,9 @@ import {
   setTotalHandler,
 } from "./groups.js";
 import {
+  addPlanEditorHandler,
   confirmProposalHandler,
+  createManualPlanHandler,
   createProposalHandler,
   getPlanHandler,
   getProposalHandler,
@@ -22,8 +26,29 @@ import {
 import { placeHandler, searchHandler } from "./placesApi.js";
 import { getMeHandler, putInterestsHandler } from "./profile.js";
 import { ProblemError, sendProblem } from "./problem.js";
+import { addReportHandler, getReportsHandler } from "./reports.js";
+import {
+  addCommentHandler,
+  approvePostHandler,
+  createPostHandler,
+  getPostHandler,
+  likePostHandler,
+  listPostsHandler,
+  myPostsHandler,
+  pendingPostsHandler,
+  rejectPostHandler,
+  unlikePostHandler,
+} from "./posts.js";
 import { savePlanHandler } from "./savePlan.js";
 import type { RunRecord, Store } from "./store.js";
+import {
+  addReviewHandler,
+  addWantToGoHandler,
+  checkInHandler,
+  getReviewsHandler,
+  getVisitsHandler,
+  getWantToGoHandler,
+} from "./visits.js";
 import type { WeatherSource } from "./tools.js";
 
 export interface Deps {
@@ -36,6 +61,9 @@ export interface Deps {
   devAuth: boolean;
   limits?: Limits;
   clock?: Clock;
+  log?: LogSink;
+  /** The deployed commit, shown by GET /version. */
+  commit?: string;
 }
 
 const DEFAULT_DEPS: Deps = {
@@ -44,6 +72,8 @@ const DEFAULT_DEPS: Deps = {
   holidays: [],
   model: null,
   devAuth: true,
+  log: process.env.NODE_ENV === "test" ? () => {} : stdoutSink,
+  commit: "unknown",
 };
 
 /** Express 4 does not catch a rejected promise: forward it to the error middleware. */
@@ -57,6 +87,10 @@ export const wrap =
 
 export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   const deps: Deps = { ...DEFAULT_DEPS, ...overrides };
+  // Every event any handler logs through deps.log also feeds the in-process SLO/alert tracker
+  // (docs/observability/slo.md), without changing what callers pass to logEvent.
+  const { log, metrics } = attachMetrics(deps.log);
+  deps.log = log;
   const userOf = (req: Request) => authenticate(req, store, deps.devAuth);
   const app = express();
   app.disable("x-powered-by");
@@ -77,6 +111,20 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
       index: "index.html",
     }),
   );
+
+  app.get("/version", (_req, res) => {
+    res.json({ service: "ai-travel-planner", commit: deps.commit });
+  });
+
+  // docs/observability/dashboard.md: counts and rates derived from log lines only, never the lines
+  // themselves (those are read from the host's own log search, by `id`, not from this service) —
+  // same reason /version needs no sign-in: nothing here is a name, a token or anyone's data.
+  app.get("/ops/dashboard", (_req, res) => {
+    res.json({ service: "ai-travel-planner", commit: deps.commit, ...metrics.snapshot() });
+  });
+  app.get("/ops/alerts", (_req, res) => {
+    res.json({ alerts: metrics.snapshot().alerts.filter((a) => a.firing) });
+  });
 
   app.post("/auth/login", wrap(loginHandler(store)));
   app.post("/auth/logout", wrap(logoutHandler(store, deps.devAuth)));
@@ -105,6 +153,12 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
 
   app.get("/places", wrap(searchHandler(deps.dataset)));
   app.get("/places/:id", wrap(placeHandler(deps.dataset)));
+  app.post("/places/:id/want-to-go", wrap(addWantToGoHandler(store, deps.dataset, userOf)));
+  app.get("/me/want-to-go", wrap(getWantToGoHandler(store, userOf)));
+  app.post("/places/:id/check-in", wrap(checkInHandler(store, deps.dataset, userOf)));
+  app.get("/me/visits", wrap(getVisitsHandler(store, deps.dataset, userOf)));
+  app.post("/places/:id/reviews", wrap(addReviewHandler(store, deps.dataset, userOf)));
+  app.get("/places/:id/reviews", wrap(getReviewsHandler(store, deps.dataset)));
 
   app.get("/groups", wrap(listGroupsHandler(store, userOf)));
   app.post("/groups", wrap(createGroupHandler(store, userOf)));
@@ -114,12 +168,27 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.put("/groups/:id/members/:userId/cap", wrap(setCapHandler(store, userOf)));
 
   app.post("/groups/:id/proposals", wrap(createProposalHandler(store, deps, userOf)));
+  app.post("/groups/:id/plans/manual", wrap(createManualPlanHandler(store, deps, userOf)));
   app.get("/groups/:id/plans", wrap(groupPlansHandler(store, deps, userOf)));
   app.get("/proposals/:id", wrap(getProposalHandler(store, deps, userOf)));
   app.post("/proposals/:id/confirm", wrap(confirmProposalHandler(store, deps, userOf)));
   app.get("/plans/:id", wrap(getPlanHandler(store, deps, userOf)));
   app.put("/plans/:id/stops", wrap(putStopsHandler(store, deps, userOf)));
+  app.post("/plans/:id/editors", wrap(addPlanEditorHandler(store, deps, userOf)));
   app.post("/plans/:planId/save", wrap(savePlanHandler(store, deps, userOf)));
+  app.post("/plans/:id/reports", wrap(addReportHandler(store, deps, userOf)));
+  app.get("/plans/:id/reports", wrap(getReportsHandler(store, userOf)));
+
+  app.post("/posts", wrap(createPostHandler(store, deps.dataset, userOf)));
+  app.get("/posts", wrap(listPostsHandler(store, userOf)));
+  app.get("/posts/pending", wrap(pendingPostsHandler(store, userOf)));
+  app.get("/me/posts", wrap(myPostsHandler(store, userOf)));
+  app.get("/posts/:id", wrap(getPostHandler(store, userOf)));
+  app.post("/posts/:id/approve", wrap(approvePostHandler(store, userOf)));
+  app.post("/posts/:id/reject", wrap(rejectPostHandler(store, userOf)));
+  app.post("/posts/:id/like", wrap(likePostHandler(store, userOf)));
+  app.post("/posts/:id/unlike", wrap(unlikePostHandler(store, userOf)));
+  app.post("/posts/:id/comments", wrap(addCommentHandler(store, userOf)));
 
   app.use((_req, _res, next) => {
     next(new ProblemError(404, "route-not-found", "Route not found", "No such route."));

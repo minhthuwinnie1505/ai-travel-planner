@@ -49,4 +49,17 @@ open. Bad query: `400 validation-error`.
 ## `GET /places/{id}` (public)
 
 `200` with `id, name, type, district, lat, lng, priceLevel, ticketPrice, hours, menu[{id,name,price}], outdoor,
-description` and `credits` (OpenStreetMap, Wikimedia, Open-Meteo). Unknown id: `404 place-not-found`.
+description, images, mapUrl` and `credits` (OpenStreetMap, Wikimedia, Open-Meteo). Unknown id: `404 place-not-found`.
+
+`images` is `[]` when the shared dataset has no licensed photo for this place (most food places —
+see `data/shared/README.md`): the client shows a category placeholder instead of an empty section.
+When present, each entry is `{ file, author, license, license_url, page }` straight from the shared
+dataset's `images[]` — `file` is the shared set's own relative path, not something this service
+serves; the client links out to `page` (the Wikimedia Commons page) and shows `author`/`license` as
+required credit, rather than hot-linking `file`, because the published set ships the metadata but not
+the image bytes themselves, and this deployment never fetches third-party images at request time (see
+`docs/contract/observability.md` and the CSP note in `docs/contract/security.md` if present — `img-src`
+stays `'self' data:'`).
+
+`mapUrl` is an OpenStreetMap link built from `lat`/`lng` (`https://www.openstreetmap.org/?mlat=...&mlon=...#map=18/.../...`),
+for the client to offer as an outbound "view on map" link — not an embedded map, for the same CSP reason.

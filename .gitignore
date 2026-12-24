@@ -8,6 +8,9 @@ coverage/
 .env.*
 !.env.example
 
+# PA#5: goes in the submission zip, never in git (see PA5.md).
+ACCESS.md
+
 # Logs
 *.log
 

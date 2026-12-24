@@ -45,6 +45,26 @@ const TYPE_LABELS = {
 
 const typeLabel = (type) => TYPE_LABELS[type] ?? type;
 
+// Most places in the shared dataset have no licensed photo (data/shared/README.md): the product
+// owners' own guidance for that case is "show a representative image by category", so this is that
+// representative image — an emoji, not a network fetch, which the page's CSP (img-src 'self' data:)
+// would block anyway.
+const TYPE_PLACEHOLDER = {
+  museum: "🏛️",
+  landmark: "🗿",
+  religious_site: "🛕",
+  park_nature: "🌳",
+  entertainment: "🎡",
+  art_culture: "🎨",
+  shopping_mall: "🛍️",
+  market: "🧺",
+  street_food: "🍜",
+  restaurant: "🍽️",
+  cafe: "☕",
+  nightlife: "🌃",
+};
+const typePlaceholder = (type) => TYPE_PLACEHOLDER[type] ?? "📍";
+
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
 
@@ -123,6 +143,7 @@ const TABS = [
   ["interests", "Sở thích"],
   ["group", "Nhóm"],
   ["plan", "Lập kế hoạch"],
+  ["visits", "Đã ghé thăm"],
 ];
 
 function go(tab) {
@@ -321,6 +342,21 @@ async function viewSearch(root) {
 
         h("p", {}, p.description),
 
+        h("h3", {}, "Hình ảnh"),
+        photosBox(p),
+
+        h("h3", {}, "Bản đồ"),
+        h(
+          "p",
+          {},
+          h(
+            "a",
+            { href: p.mapUrl, target: "_blank", rel: "noopener noreferrer" },
+            "Xem trên OpenStreetMap",
+          ),
+          ` · ${p.lat}, ${p.lng}`,
+        ),
+
         h("h3", {}, "Giờ mở cửa"),
 
         h(
@@ -344,10 +380,118 @@ async function viewSearch(root) {
           { class: "muted" },
           `Giá vé: ${p.ticketPrice === null ? "Chưa có thông tin" : fmt(p.ticketPrice)}`,
         ),
+
+        state.userId
+          ? h(
+              "div",
+              { class: "row" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  onclick: act(async () => {
+                    await api("POST", `/places/${encodeURIComponent(p.id)}/want-to-go`);
+                    say("Đã thêm vào danh sách muốn đến.", true);
+                  }),
+                },
+                "Muốn đến",
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  onclick: act(async () => {
+                    await api("POST", `/places/${encodeURIComponent(p.id)}/check-in`);
+                    say("Đã check-in!", true);
+                    await showDetail(p.id);
+                  }),
+                },
+                "Check-in",
+              ),
+            )
+          : null,
+
+        h("h3", {}, "Đánh giá"),
+
+        reviewsBox(p.id),
       ),
     );
 
     detail.scrollIntoView?.();
+  }
+
+  // The shared dataset ships photo credit metadata (author, license, a Wikimedia Commons page) but
+  // not the image files themselves (data/shared/README.md) — this app never fetches third-party
+  // images at request time (docs/contract/search.md), so a licensed photo is shown as a credited
+  // link out, not an <img>. A place with no licensed photo gets the category placeholder instead.
+  function photosBox(p) {
+    if (!p.images?.length) {
+      return h(
+        "p",
+        { class: "muted" },
+        h("span", { "aria-hidden": "true" }, typePlaceholder(p.type)),
+        " Chưa có ảnh có giấy phép mở cho địa điểm này.",
+      );
+    }
+    return h(
+      "ul",
+      { class: "plain-list" },
+      p.images.map((img) =>
+        h(
+          "li",
+          {},
+          h("a", { href: img.page, target: "_blank", rel: "noopener noreferrer" }, "Xem ảnh gốc"),
+          ` — Ảnh: ${img.author} (`,
+          h(
+            "a",
+            { href: img.license_url, target: "_blank", rel: "noopener noreferrer" },
+            img.license,
+          ),
+          ")",
+        ),
+      ),
+    );
+  }
+
+  function reviewsBox(placeId) {
+    const box = h("div", {});
+
+    api("GET", `/places/${encodeURIComponent(placeId)}/reviews`).then(({ reviews }) => {
+      const text = h("textarea", { rows: 2, cols: 40, placeholder: "Cảm nhận của bạn…" });
+      const rating = h(
+        "select",
+        {},
+        [5, 4, 3, 2, 1].map((n) => h("option", { value: n }, `${n} sao`)),
+      );
+
+      box.replaceChildren(
+        reviews.length === 0
+          ? h("p", { class: "muted" }, "Chưa có đánh giá nào.")
+          : reviews.map((r) => h("p", {}, h("strong", {}, `${r.rating} sao`), " — ", r.text)),
+
+        state.userId
+          ? h(
+              "form",
+              {
+                class: "row",
+                onsubmit: act(async () => {
+                  await api("POST", `/places/${encodeURIComponent(placeId)}/reviews`, {
+                    rating: Number(rating.value),
+                    text: text.value,
+                  });
+                  say("Đã gửi đánh giá.", true);
+                  await showDetail(placeId);
+                }),
+              },
+              rating,
+              text,
+              h("button", { class: "primary" }, "Gửi đánh giá"),
+            )
+          : null,
+      );
+    });
+
+    return box;
   }
 
   root.append(
@@ -771,6 +915,33 @@ async function viewPlan(root) {
       field("Ngày", date),
       field("Sở thích / Yêu cầu", prefs),
       ask,
+
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: act(async () => {
+            const plan = await api("POST", `/groups/${state.groupId}/plans/manual`, {
+              date: date.value,
+            });
+
+            const g = await api("GET", `/groups/${state.groupId}`);
+
+            state.draft = {
+              plan,
+              stops: structuredClone(plan.stops),
+              members: g.memberIds,
+              key: crypto.randomUUID(),
+            };
+
+            state.proposal = null;
+
+            say("");
+            render();
+          }),
+        },
+        "Lập thủ công (không dùng AI)",
+      ),
     ),
   );
 
@@ -893,9 +1064,25 @@ async function renderDraft(root) {
   }
 
   const sync = async () => {
-    d.plan = await api("PUT", `/plans/${d.plan.id}/stops`, { stops: d.stops });
-
-    d.stops = structuredClone(d.plan.stops);
+    try {
+      d.plan = await api("PUT", `/plans/${d.plan.id}/stops`, {
+        stops: d.stops,
+        version: d.plan.version,
+      });
+      d.stops = structuredClone(d.plan.stops);
+    } catch (e) {
+      if (e.status === 409 && e.problem?.current) {
+        // Someone else saved a change first: take their version, never silently overwrite it.
+        d.plan = e.problem.current;
+        d.stops = structuredClone(d.plan.stops);
+        say(
+          "Người khác vừa lưu một thay đổi. Bản mới nhất đã được tải lại — sửa lại thao tác của bạn trên đó.",
+        );
+        render();
+        return;
+      }
+      throw e;
+    }
   };
 
   const stopCard = (s, i) => {
@@ -958,6 +1145,23 @@ async function renderDraft(root) {
             },
           },
           "Xóa điểm dừng",
+        ),
+
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: act(async () => {
+              const kind = globalThis.prompt(
+                "Báo lỗi điểm dừng: gõ 'closed' (đã đóng cửa) hoặc 'wrong_price' (giá sai)",
+                "closed",
+              );
+              if (!kind) return;
+              await api("POST", `/plans/${d.plan.id}/reports`, { placeId: s.placeId, kind });
+              say("Đã gửi báo cáo.", true);
+            }),
+          },
+          "Báo lỗi",
         ),
       ),
 
@@ -1056,7 +1260,61 @@ async function renderDraft(root) {
 
       violationsBox(d.plan.violations),
 
+      d.plan.ownerId === state.userId
+        ? h(
+            "div",
+            { class: "row" },
+            h("input", { id: "editor-id", placeholder: "ID thành viên để cùng sửa" }),
+            h(
+              "button",
+              {
+                type: "button",
+                onclick: act(async () => {
+                  const userId = $("#editor-id").value.trim();
+                  if (!userId) return;
+                  d.plan = await api("POST", `/plans/${d.plan.id}/editors`, { userId });
+                  say(`Đã mời ${userId} cùng sửa lịch trình này.`, true);
+                  render();
+                }),
+              },
+              "Mời cùng sửa",
+            ),
+            d.plan.editorIds?.length
+              ? h("span", { class: "muted" }, `Đang cùng sửa: ${d.plan.editorIds.join(", ")}`)
+              : null,
+          )
+        : null,
+
       d.stops.map(stopCard),
+
+      h(
+        "div",
+        { class: "row" },
+
+        h("input", {
+          id: "new-stop-place",
+          placeholder: "Mã địa điểm (xem ở tab Tìm kiếm)",
+          size: 24,
+        }),
+
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: act(async () => {
+              const placeId = $("#new-stop-place").value.trim();
+              if (!placeId) return;
+
+              await placeDetail(placeId); // throws a clear error for an unknown id, before adding it
+
+              d.stops.push({ placeId, start: "09:00", end: "10:00", items: [] });
+
+              render();
+            }),
+          },
+          "Thêm điểm dừng",
+        ),
+      ),
 
       h("h3", {}, "Chi tiêu của từng thành viên"),
 
@@ -1163,11 +1421,62 @@ async function renderSaved(root) {
   }
 }
 
+// ---------- Đã ghé thăm (want-to-go, check-in, bản đồ các chuyến thăm) ----------
+
+async function viewVisits(root) {
+  if (!state.userId) return needSignIn(root);
+
+  const [{ wantToGo }, { visits }] = await Promise.all([
+    api("GET", "/me/want-to-go"),
+    api("GET", "/me/visits"),
+  ]);
+
+  root.append(
+    h("h2", {}, "Đã ghé thăm"),
+
+    h("h3", {}, "Muốn đến"),
+    wantToGo.length === 0
+      ? h("p", { class: "muted" }, "Chưa có địa điểm nào trong danh sách muốn đến.")
+      : h(
+          "ul",
+          {},
+          wantToGo.map((id) => h("li", {}, id)),
+        ),
+
+    h("h3", {}, "Bản đồ các chuyến thăm"),
+    visits.length === 0
+      ? h("p", { class: "muted" }, "Bạn chưa check-in ở địa điểm nào.")
+      : h(
+          "table",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", {}, "Địa điểm"),
+            h("th", {}, "Quận"),
+            h("th", {}, "Toạ độ"),
+            h("th", {}, "Thời gian"),
+          ),
+          visits.map((v) =>
+            h(
+              "tr",
+              {},
+              h("td", {}, v.name),
+              h("td", {}, v.district ?? "—"),
+              h("td", {}, v.lat !== null ? `${v.lat.toFixed(4)}, ${v.lng.toFixed(4)}` : "—"),
+              h("td", {}, new Date(v.at).toLocaleString("vi-VN")),
+            ),
+          ),
+        ),
+  );
+}
+
 const views = {
   search: viewSearch,
   interests: viewInterests,
   group: viewGroup,
   plan: viewPlan,
+  visits: viewVisits,
 };
 
 async function render() {
