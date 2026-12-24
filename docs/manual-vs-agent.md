@@ -68,7 +68,25 @@ group are those of the group used for the run and are recorded with it.
 | s09 | 2027-01-02 | landmark        | p001           |
 | s10 | 2027-01-02 | entertainment   | p017           |
 
-## Results
+## Results (partial — agent runs `s01`–`s04` recorded live; manual runs pending)
 
-**No run has been performed yet**, so there is no median of agent time ÷ manual time, no verdict against the
-"at most half" target, and no case where the agent lost.
+Live run executed on `2026-12-24` against `https://ai-travel-planner-80ym.onrender.com` (commit
+`b7e9a91`, model `gemini-3.5-flash-lite`) using `scripts/manual-vs-agent/run-agent-timing.mjs`.
+Raw partial output is saved in [`scripts/manual-vs-agent/results-agent.csv`](../scripts/manual-vs-agent/results-agent.csv).
+
+| Id  | Shortlist run ID  | Shortlist (s) | Schedule run ID   | Schedule (s) | Tool calls | Repair rounds | Limit hit    | Note                                                                 |
+| --- | ----------------- | ------------: | ----------------- | -----------: | ---------: | ------------: | ------------ | -------------------------------------------------------------------- |
+| s01 | `run_3_5c828656`  |        14.918 | `run_5_bdf5d07e`  |       80.556 |         12 |             0 | `tool_calls` | Hit 502 `agent-failed`; call 10 alone took `49,275 ms` in live trace |
+| s02 | `run_7_4c65fc95`  |         7.211 | `run_9_012a9a97`  |       42.155 |         12 |             1 | —            | `violations=0`; Save returned `400` (missing `Idempotency-Key` bug)  |
+| s03 | `run_12_f907983c` |        62.795 | `run_14_08ee065c` |       34.335 |         12 |             2 | —            | `violations=0`; Save returned `400` (missing `Idempotency-Key` bug)  |
+| s04 | `run_17_90a0a825` |        81.186 | `run_19_e0e79e3a` |       15.499 |         12 |             0 | `tool_calls` | Run halted after `s04` to fix script bug without burning extra quota |
+
+- **Bug found & fixed by running it for real:** `scripts/manual-vs-agent/run-agent-timing.mjs` omitted
+  the required `Idempotency-Key` header and `{ "confirmed": true }` body on `POST /plans/{id}/save`.
+  Both are fixed in this PR.
+- **Live dashboard totals across those 4 runs:** `p50 = 34.335s`, `p90 = 80.556s`, `63` tool calls
+  (`92.1%` structure OK), `177,623` input / `3,545` output tokens, estimated spend `$0.062149`
+  (`~$0.0155`/plan). This also tripped the real **`run-latency-high`** SLO alert (`p95 80.556s > 8s`).
+- **Still pending (not fabricated):** agent runs `s05`–`s10` and all 10 **manual-mode** runs
+  (`results-manual.csv`), which require a team member at the keyboard. There is therefore no
+  median of `agent time ÷ manual time` yet.

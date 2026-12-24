@@ -204,15 +204,9 @@
 
 ## Model and cost per plan (PA#5)
 
-- **Model:** the provider is Gemini. `.env.example` and the CI default name `gemini-3.5-flash-lite`; `PA4.md`
-  records that the team's `MODEL_NAME` was `gemini-4-hydrogen`. The model set on the live deployment has not been
-  re-read for this entry; each `model.call` log line carries it.
-- **What one plan cost:** not yet measured on production. The `model.call` log lines carry `inputTokens` and
-  `outputTokens`, but we have not read them from the deployment's logs for this entry.
-- **Estimate from CI, not a measurement of production:** run `50013803276` (`PA4.md`) used 326,938 input and
-  9,732 output tokens for 26 requests, about 12,600 and 370 per request. At list prices that is about $0.005
-  (`gemini-3.5-flash-lite`) to $0.022 (`gemini-4-hydrogen`, third-party price) per request. $0 was charged on the
-  free tier.
+- **Model:** Gemini (`gemini-3.5-flash-lite` confirmed live in `model.call` log lines on `https://ai-travel-planner-80ym.onrender.com`).
+- **Measured on production (2026-12-24, commit `b7e9a91`, `/ops/dashboard`):** across `4` schedule runs (`8` total runs including shortlist, `63` tool calls, `92.1%` structure OK, `2` stopped by the 12-tool-call limit), the service logged **`177,623` input tokens** and **`3,545` output tokens**. At list prices (`$0.30`/1M input, `$2.50`/1M output), that is **`$0.062149` total (`~$0.0155` per plan)**; `$0` was actually charged on the free tier.
+- **Reference estimate from CI (`PA4.md`, run `50013803276`):** `326,938` input / `9,732` output tokens across 26 requests (~`12,600` in / `370` out per request, `~$0.005` on `gemini-3.5-flash-lite`).
 
 ## Entry 15: PA#5 last day — dashboard totals, posts screen, report list, redeploy
 
@@ -225,3 +219,11 @@
   `devDependencies`); fixed with `NPM_CONFIG_INCLUDE=dev`.
 - **Evidence:** pull request #30; Render deploys `dep-dcmffoe1egvs73eacf6g` (failed) and
   `dep-dcmfg6942hec73eelhrg` (live).
+
+## Entry 16: PA#5 completion — business role, travel companions, read-only ops logs/traces, rollback drill, live alert & bug fixes
+
+- **Tool:** Antigravity (24 December 2026).
+- **Used for:** PR #32 (`docs(contract)` → `test` → `feat` separate commits): `SEED_BUSINESS_IDS` business role gating promo posts (`403 not-business`), Travel companions (`src/companions.ts` + UI tab, R5 privacy & fallback), read-only `GET /ops/logs` & `GET /ops/traces/:id` (`LogBuffer` + `OPS_READ_TOKEN`), stopping duplicate post-merge `eval.yml` runs on `main`, and exact UTC+7 post-mortem timestamps from GitHub API. Also configured Render (`SEED_ADMIN_IDS=u1`, `SEED_BUSINESS_IDS=u4`, `OPS_READ_TOKEN`), ran the real rollback drill (`dep-dcmggrbl550s738ko0tg` → `dep-dcmgh83l550s738kp8t0`), and ran live smoke + agent timing (`s01`–`s04`).
+- **Changed:** running `run-agent-timing.mjs` live caught a missing `Idempotency-Key` header + `{ "confirmed": true }` body on Save (fixed in this PR). Inspecting `/ops/logs?event=alert.fired` after `run-latency-high` fired caught that `attachMetrics` logged alerts directly to `stdout` bypassing `LogBuffer` (fixed by wrapping `logBuffer.push` before `attachMetrics` in `src/app.ts`).
+- **Rejected:** running `s05`–`s10` after seeing the script's missing `Idempotency-Key` bug (stopped to save free-tier quota); fabricating manual-mode human timing results (left honestly pending); committing `ACCESS.md` or `OPS_READ_TOKEN` (kept gitignored locally).
+- **Evidence:** PR #32 (`b7e9a91`, CI 4/4 green, 34 test files / 405 tests); live `/ops/dashboard` (`run-latency-high` firing, `p95 = 80.556s`, `~$0.0155`/plan); live trace `run_5_bdf5d07e`; Render rollback drill (`10.8s` back to `06f1eb0`, `12.1s` forward to `b7e9a91`).
