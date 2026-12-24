@@ -7,7 +7,7 @@
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Repository                | https://github.com/minhthuwinnie1505/ai-travel-planner (public)                                                                                                                                    |
 | Tag `pa5`                 | https://github.com/minhthuwinnie1505/ai-travel-planner/tree/pa5                                                                                                                                    |
-| Deployment (kept running) | https://ai-travel-planner-80ym.onrender.com (Render free plan; the first request after an idle period may take about a minute). Accounts: see `ACCESS.md`.                                         |
+| Deployment (kept running) | https://ai-travel-planner-x2z7.onrender.com (Render free plan; the first request after an idle period may take about a minute). Accounts: see `ACCESS.md`.                                         |
 | Version endpoint          | `GET /version` → `{"service":"ai-travel-planner","commit":"<the deployed commit>"}` (`docs/contract/observability.md`)                                                                             |
 | Observability             | `GET /ops/dashboard`, `GET /ops/alerts`; SLO in [`docs/observability/slo.md`](docs/observability/slo.md); how to read both in [`docs/observability/dashboard.md`](docs/observability/dashboard.md) |
 | Post-mortem               | [`docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md`](docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md)                                                                           |
@@ -23,6 +23,18 @@ The service is deployed on Render (free plan), connected to this repository's `m
 `main` (including this PR's merge) triggers a new build and release automatically. `GET /version`
 reports the exact commit the running instance was built from, so anyone can confirm the deployment
 matches `main`/the `pa5` tag without needing Render access.
+
+**Where each environment's configuration lives** (variable names and comments: `.env.example`; no value is
+committed):
+
+| Environment       | Configuration                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| Local development | `.env`, copied from `.env.example` (ignored by git)                                                     |
+| CI                | GitHub Actions repository secrets and variables: `MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_API_KEY`        |
+| Production        | Render dashboard → the service → **Environment** (`MODEL_*`, `SEED_USERS`, `SEED_ADMIN_IDS` and others) |
+
+The service runs with build command `npm install`, start command `npm run start` and
+`NPM_CONFIG_INCLUDE=dev` (without it `NODE_ENV=production` leaves out `tsx` and the start fails).
 
 **To roll back:** on Render's dashboard, open the service's **Deploys** tab and click **Redeploy** on
 an earlier successful deploy — Render keeps a history of built images, so this does not require a new
@@ -45,7 +57,7 @@ either team, so we built the full scope rather than guessing at a cut.
 | 6   | Manual mode (no agent), same validator                                   | Done (`POST /groups/{id}/plans/manual`, `docs/contract/plans.md`) — creates an empty draft and reuses the existing `PUT /plans/{id}/stops` / `POST /plans/{id}/save`, so there is no second validator path to keep in sync.                                                                                                                                                                                                     |
 | 7   | Two accounts editing the same draft, no silent overwrite                 | Done: an owner can invite one co-editor (`POST /plans/{id}/editors`); `PUT /plans/{id}/stops` takes an optional `version` and returns `409 edit-conflict` with the current draft on a stale write, instead of overwriting.                                                                                                                                                                                                      |
 | 8   | Report a stop as closed/wrongly priced, linked to that run's log         | Done (`src/reports.ts`, `docs/contract/reports.md`) — a report's `runId` is the same id the structured log lines for that run use.                                                                                                                                                                                                                                                                                              |
-| 9   | Posts: moments, promotional posts needing admin approval, likes/comments | Backend done (`src/posts.ts`, `docs/contract/posts.md`): a "moment" is visible immediately; a "promo" post is held `pending_approval` until a seeded admin account approves or rejects it; likes are idempotent; comments are length-validated. **UI not finished** — see [What we did not manage](#what-we-did-not-manage).                                                                                                    |
+| 9   | Posts: moments, promotional posts needing admin approval, likes/comments | Done (`src/posts.ts`, `docs/contract/posts.md`, the "Bài đăng" tab): a moment is visible immediately; a promo post waits until an admin approves or rejects it; likes are idempotent; comments are length-validated. There is no separate business account type.                                                                                                                                                                |
 | 10  | Travel companions (opt-in, AI match score, block/report)                 | **Not built** — see [What we did not manage](#what-we-did-not-manage).                                                                                                                                                                                                                                                                                                                                                          |
 
 ## 3. Observability
@@ -87,9 +99,6 @@ that day, with no budget check) rather than claiming the incident is fully close
 
 ## What we did not manage
 
-- **Posts UI.** The backend for scope item 9 is complete and tested; the web UI for creating a post,
-  seeing the feed, liking/commenting, and an admin's approval queue was not built before this
-  submission.
 - **Travel companions (scope item 10).** Not started. Of the ten scope items this is the one we would
   ask to cut first if time ran out, given it needs new matching logic (an "AI match score") on top of
   everything else in this PA — we are flagging this honestly rather than shipping something shallow
@@ -100,7 +109,4 @@ that day, with no budget check) rather than claiming the incident is fully close
   the manual side needs a person at the keyboard, which the environment preparing this submission does
   not have.
 - **Walkthrough recording.** Not yet recorded.
-- **`SEED_ADMIN_IDS` on the live deployment.** Posts moderation (scope item 9) needs at least one
-  seeded account configured as admin via the `SEED_ADMIN_IDS` environment variable on Render; see
-  `ACCESS.md` for which account that is and whether it has been set on the live deployment at
-  submission time.
+- **Read-only access to the run logs** for markers is not set up.

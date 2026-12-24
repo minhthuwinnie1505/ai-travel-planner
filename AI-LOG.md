@@ -201,3 +201,27 @@
 - **Evidence:** `docs/postmortem/2026-12-16-gemini-429-quota-exhaustion.md`'s timeline table cites the exact commit
   hashes and CI run ids it is built from; `scripts/manual-vs-agent/requests.json` and `results-manual.csv` (empty
   template) are committed alongside the script.
+
+## Model and cost per plan (PA#5)
+
+- **Model:** the provider is Gemini. `.env.example` and the CI default name `gemini-3.5-flash-lite`; `PA4.md`
+  records that the team's `MODEL_NAME` was `gemini-4-hydrogen`. The model set on the live deployment has not been
+  re-read for this entry; each `model.call` log line carries it.
+- **What one plan cost:** not yet measured on production. The `model.call` log lines carry `inputTokens` and
+  `outputTokens`, but we have not read them from the deployment's logs for this entry.
+- **Estimate from CI, not a measurement of production:** run `50013803276` (`PA4.md`) used 326,938 input and
+  9,732 output tokens for 26 requests, about 12,600 and 370 per request. At list prices that is about $0.005
+  (`gemini-3.5-flash-lite`) to $0.022 (`gemini-4-hydrogen`, third-party price) per request. $0 was charged on the
+  free tier.
+
+## Entry 15: PA#5 last day — dashboard totals, posts screen, report list, redeploy
+
+- **Tool:** Claude (24 December 2026).
+- **Used for:** totals and spend estimate on `/ops/dashboard`, the "Bài đăng" tab and the report list
+  (pull request #30), a new Render service, and these documents.
+- **Changed:** the assistant first said the `model.call` log lines carried no token counts; reading `src/agent.ts`
+  and `src/plans.ts` showed they do, and the documents were corrected. The first deploy of the new service failed
+  with `sh: 1: tsx: not found` in the Render log (`npm install` under `NODE_ENV=production` skips
+  `devDependencies`); fixed with `NPM_CONFIG_INCLUDE=dev`.
+- **Evidence:** pull request #30; Render deploys `dep-dcmffoe1egvs73eacf6g` (failed) and
+  `dep-dcmfg6942hec73eelhrg` (live).

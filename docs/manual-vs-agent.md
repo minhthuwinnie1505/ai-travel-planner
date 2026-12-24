@@ -21,10 +21,10 @@ confirmation (`POST /proposals/{id}/confirm`) always pins every place the agent 
 none (`scripts/manual-vs-agent/run-agent-timing.mjs`). That keeps the timed agent path to "ask once, get
 a schedule" with no human picking among candidates — the fastest honest reading of "using the agent."
 
-## Agent mode: automated, in `scripts/manual-vs-agent/run-agent-timing.mjs`
+## Agent mode: optional script, `scripts/manual-vs-agent/run-agent-timing.mjs`
 
-This half needs no human in the loop (confirming a proposal mechanically, as above, is not a judgment
-call), so it is a script, not a protocol — see that file's own header for exact usage. It times wall
+The script below is a rehearsal aid; the reported runs follow the protocol in the next section. It confirms
+proposals mechanically, as above — see that file's own header for exact usage. It times wall
 clock from the proposal request to a successful Save, for each of the 10 scenarios, against a running
 instance (local dev or the deployed service — your choice via `--base-url`), and writes
 `scripts/manual-vs-agent/results-agent.csv`.
@@ -35,38 +35,40 @@ for why that is not free to do carelessly), which this sandboxed environment can
 yourselves** before submission, with one of the seeded accounts (`PA3.md`, "Test accounts") against
 either `npm run dev` locally or the deployed URL in `PA5.md`.
 
-## Manual mode: a human, with a stopwatch
+## Protocol: both modes on the deployment, timed from the logs
 
-This half genuinely needs a person — building a schedule by hand is the thing being measured, so it
-cannot be scripted without defeating the point. Protocol, one person, same browser session throughout:
+One named person runs all ten requests in both modes through the web UI on the deployment. Record whether
+that person had seen each request before. Alternate which mode goes first: agent first for odd ids, manual
+first for even ids.
 
-1. Sign in, start a fresh group (or reuse one — a group is just a container, scope item 4's own caps
-   and totals are not what's being measured here).
-2. For each of the 10 scenarios in `scripts/manual-vs-agent/requests.json`, in order:
-   a. **Start the stopwatch** the moment you decide to begin that scenario.
-   b. Click "Lập thủ công (không dùng AI)" to open an empty draft for that scenario's `date`.
-   c. Using the place list/search, pick places that match the scenario's `preferences` (the same
-   interests the agent was given) and add them as stops with the "add stop" control, filling in a
-   reasonable `start`/`end` for each and at least one item where the place has a menu.
-   d. Click Save.
-   e. **Stop the stopwatch.** Record the elapsed time, whether Save succeeded, and how many
-   violations (if any) `PUT /stops` reported along the way, in
-   `scripts/manual-vs-agent/results-manual.csv` (same columns as the agent script's output:
-   `id,date,elapsedMs,saved,violations,note`).
-3. Do not look at what the agent produced for the same scenario before doing it by hand — that would
-   make the manual run an edit of the agent's answer, not an independent one.
+Times come from the service's own log lines, not from a stopwatch:
 
-A blank `results-manual.csv` with the right header is at
-`scripts/manual-vs-agent/results-manual.csv`; fill in one row per scenario.
+- **Manual:** from the `manual.start` line to the `validator.run` line with `"stage":"save"` and the same `id`.
+- **Agent:** from the first `run.start` line of the request to the `validator.run` line with `"stage":"save"`
+  of its plan.
+
+For each run, keep the raw lines, the violations the validator blocked on the way, and (agent only) the number
+of edits made before Save. Manual mode starts with "Lập thủ công (không dùng AI)".
+
+## Requests
+
+Written by the team (`scripts/manual-vs-agent/requests.json`), not taken from the dev set. Hours, budget and
+group are those of the group used for the run and are recorded with it.
+
+| Id  | Date       | Interests       | Starting point |
+| --- | ---------- | --------------- | -------------- |
+| s01 | 2026-12-28 | museum, history | p001           |
+| s02 | 2026-12-28 | street_food     | p017           |
+| s03 | 2026-12-29 | shopping        | p017           |
+| s04 | 2026-12-29 | art_culture     | p003           |
+| s05 | 2026-12-30 | park_nature     | p001           |
+| s06 | 2026-12-30 | religious_site  | p001           |
+| s07 | 2026-12-31 | cafe, nightlife | p017           |
+| s08 | 2026-12-31 | market          | p017           |
+| s09 | 2027-01-02 | landmark        | p001           |
+| s10 | 2027-01-02 | entertainment   | p017           |
 
 ## Results
 
-**Not filled in yet — this needs the two runs above, which this environment could not perform itself**
-(no real model access for the agent script's cost/quota reasons above, and no human available to run
-the manual protocol). Whoever runs both sides should replace this section with:
-
-- The two CSVs (`results-agent.csv`, `results-manual.csv`), committed alongside this file.
-- A short table: median and p90 elapsed time for each mode, success rate (`saved: true` out of 10),
-  and violation counts.
-- One or two sentences on what actually explains the gap (if any) — e.g. network/model latency vs.
-  time spent searching the place list by hand, rather than assuming one mode is "obviously" faster.
+**No run has been performed yet**, so there is no median of agent time ÷ manual time, no verdict against the
+"at most half" target, and no case where the agent lost.
