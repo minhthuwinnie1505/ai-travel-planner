@@ -14,6 +14,8 @@ export interface Config {
   seedUsers: { id: string; password: string }[];
   /** Seeded user ids with admin rights (post moderation, PA#5 scope item 9). Server config only — never a client claim. */
   adminIds: string[];
+  /** Seeded user ids with business rights (may create promotional posts). Server config only. */
+  businessIds: string[];
 }
 
 /**
@@ -95,6 +97,10 @@ export function loadConfig(env: Env): Config {
     port: Number(env.PORT || 3000),
     seedUsers: parseSeedUsers(env.SEED_USERS),
     adminIds: (env.SEED_ADMIN_IDS || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+    businessIds: (env.SEED_BUSINESS_IDS || "")
       .split(",")
       .map((id) => id.trim())
       .filter(Boolean),

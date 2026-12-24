@@ -7,12 +7,17 @@ type UserOf = (req: Request) => string;
 const bad = (detail: string) =>
   new ProblemError(400, "validation-error", "Request validation failed", detail);
 
-/** GET /me: id, interests and admin status only. The name and the email are never part of an API answer here. */
+/** GET /me: id, interests and server-assigned roles only. Name and email are never returned here. */
 export function getMeHandler(store: Store, userOf: UserOf) {
   return (req: Request, res: Response): void => {
     const id = userOf(req);
     const user = store.users.get(id);
-    res.json({ id, interests: user?.interests ?? [], isAdmin: user?.isAdmin === true });
+    res.json({
+      id,
+      interests: user?.interests ?? [],
+      isAdmin: user?.isAdmin === true,
+      isBusiness: user?.isBusiness === true,
+    });
   };
 }
 

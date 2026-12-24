@@ -38,12 +38,26 @@ function requireAdmin(store: Store, userId: string): void {
   }
 }
 
+function requireBusiness(store: Store, userId: string): void {
+  if (store.users.get(userId)?.isBusiness !== true) {
+    throw new ProblemError(
+      403,
+      "not-business",
+      "Business accounts only",
+      "Only business accounts may create promotional posts.",
+    );
+  }
+}
+
 export function createPostHandler(store: Store, dataset: Dataset, userOf: UserOf) {
   return (req: Request, res: Response): void => {
     const authorId = userOf(req);
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (body.kind !== "moment" && body.kind !== "promo") {
       throw bad("'kind' must be 'moment' or 'promo'.");
+    }
+    if (body.kind === "promo") {
+      requireBusiness(store, authorId);
     }
     if (typeof body.text !== "string" || body.text.length < 1 || body.text.length > 500) {
       throw bad("'text' must be 1 to 500 characters.");

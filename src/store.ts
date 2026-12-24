@@ -11,6 +11,8 @@ export interface User {
   interests: string[];
   /** Set only from server configuration (SEED_ADMIN_IDS), never from a client value. */
   isAdmin?: boolean;
+  /** Set only from server configuration (SEED_BUSINESS_IDS), never from a client value. */
+  isBusiness?: boolean;
 }
 
 export interface Group {
@@ -197,6 +199,7 @@ export class Store {
     password: string;
     interests: string[];
     isAdmin?: boolean;
+    isBusiness?: boolean;
   }): void {
     this.users.set(u.id, {
       id: u.id,
@@ -205,6 +208,7 @@ export class Store {
       passwordHash: hashPassword(u.password),
       interests: u.interests,
       isAdmin: u.isAdmin,
+      isBusiness: u.isBusiness,
     });
   }
 

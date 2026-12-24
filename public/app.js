@@ -1563,12 +1563,12 @@ function postCard(p) {
   );
 }
 
-function newPostForm() {
+function newPostForm(isBusiness) {
   const kind = h(
     "select",
     {},
     h("option", { value: "moment" }, "Khoảnh khắc"),
-    h("option", { value: "promo" }, "Quảng bá (cần duyệt)"),
+    isBusiness ? h("option", { value: "promo" }, "Quảng bá (doanh nghiệp, cần duyệt)") : null,
   );
   const text = h("textarea", { maxlength: 500, rows: 3, required: true });
   const place = h("input", { placeholder: "Ví dụ: p001" });
@@ -1614,7 +1614,7 @@ async function viewPosts(root) {
 
   if (state.userId) {
     const [me, mine] = await Promise.all([api("GET", "/me"), api("GET", "/me/posts")]);
-    root.append(newPostForm());
+    root.append(newPostForm(me.isBusiness === true));
 
     if (me.isAdmin) {
       const pending = (await api("GET", "/posts/pending")).posts;
