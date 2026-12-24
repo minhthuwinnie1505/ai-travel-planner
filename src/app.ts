@@ -24,6 +24,14 @@ import {
   putStopsHandler,
 } from "./plans.js";
 import { placeHandler, searchHandler } from "./placesApi.js";
+import {
+  blockCompanionHandler,
+  listCompanionReportsHandler,
+  listCompanionsHandler,
+  putCompanionOptInHandler,
+  reportCompanionHandler,
+  unblockCompanionHandler,
+} from "./companions.js";
 import { getMeHandler, putInterestsHandler } from "./profile.js";
 import { ProblemError, sendProblem } from "./problem.js";
 import { addReportHandler, getReportsHandler } from "./reports.js";
@@ -189,6 +197,13 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.post("/posts/:id/like", wrap(likePostHandler(store, userOf)));
   app.post("/posts/:id/unlike", wrap(unlikePostHandler(store, userOf)));
   app.post("/posts/:id/comments", wrap(addCommentHandler(store, userOf)));
+
+  app.put("/me/companion-opt-in", wrap(putCompanionOptInHandler(store, userOf)));
+  app.get("/companions", wrap(listCompanionsHandler(store, deps, userOf)));
+  app.get("/companions/reports", wrap(listCompanionReportsHandler(store, userOf)));
+  app.post("/companions/:userId/block", wrap(blockCompanionHandler(store, userOf)));
+  app.delete("/companions/:userId/block", wrap(unblockCompanionHandler(store, userOf)));
+  app.post("/companions/:userId/report", wrap(reportCompanionHandler(store, userOf)));
 
   app.use((_req, _res, next) => {
     next(new ProblemError(404, "route-not-found", "Route not found", "No such route."));

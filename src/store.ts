@@ -13,6 +13,8 @@ export interface User {
   isAdmin?: boolean;
   /** Set only from server configuration (SEED_BUSINESS_IDS), never from a client value. */
   isBusiness?: boolean;
+  /** Opt-in flag for PA#5 scope item 10 (travel companions). Default false. */
+  companionOptIn?: boolean;
 }
 
 export interface Group {
@@ -113,6 +115,15 @@ export interface Post {
   createdAt: string;
 }
 
+/** PA#5 scope item 10: abuse/safety report filed against a travel companion candidate. */
+export interface CompanionReport {
+  id: string;
+  reporterId: string;
+  targetUserId: string;
+  reason: string;
+  createdAt: string;
+}
+
 export interface IdempotencyRecord {
   bodyHash: string;
   responseBody: unknown;
@@ -180,6 +191,8 @@ export class Store {
   readonly reviews: Review[] = [];
   readonly reports: StopReport[] = [];
   readonly posts: Post[] = [];
+  readonly blockedUsers = new Map<string, Set<string>>();
+  readonly companionReports: CompanionReport[] = [];
   readonly runs: RunRecord[] = [];
   readonly activeAgentUsers = new Set<string>();
   private counter = 0;
