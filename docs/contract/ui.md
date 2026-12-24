@@ -16,7 +16,10 @@ calls the endpoints of the other contracts.
    **Confirm places** (first confirmation); the draft with the stops (time, items, quantity; remove a stop),
    the spending per person, the violations preview and the red warning if a limit was hit; **Save**
    (second confirmation, with an Idempotency-Key). The saved plans of the group are listed for every member.
-6. **Footer on every screen**: OpenStreetMap, Wikimedia and Open-Meteo are credited with links.
+6. **Posts** (`docs/contract/posts.md`): the feed with like and comment; create a moment or a promotional post;
+   my posts that are waiting or rejected; for an admin (`GET /me`), the approval queue.
+7. **Report list** on a plan (`GET /plans/{id}/reports`): place, kind, reporter and the log id of the run.
+8. **Footer on every screen**: OpenStreetMap, Wikimedia and Open-Meteo are credited with links.
 
 ## What the browser receives
 
