@@ -1,1 +1,11 @@
 id,date,elapsedMs,saved,violations,note
+s01,2026-12-28,36232,true,0,"manual.start 12:59:53.195Z -> save 13:00:29.427Z (p_2_a778a0c7)"
+s02,2026-12-28,90236,true,1,"blocked once 13:01:02.365Z [V2]; saved 13:02:07.855Z (p_3_bf386ebe)"
+s03,2026-12-29,190654,true,0,"manual.start 13:02:31.131Z -> save 13:05:41.785Z (p_4_8b131d16)"
+s04,2026-12-29,94215,true,3,"blocked 3x [V2] (13:14:29.463Z; 13:14:53.008Z; 13:15:11.423Z); saved 13:15:36.775Z (p_2_6a6365c5)"
+s05,2026-12-30,19276,true,0,"manual.start 13:15:46.858Z -> save 13:16:06.134Z (p_3_2dee6661)"
+s06,2026-12-30,17924,true,0,"manual.start 13:16:20.633Z -> save 13:16:38.557Z (p_4_1a9f3bd3)"
+s07,2026-12-31,56761,true,2,"blocked once 13:17:10.876Z [V2;V2]; saved 13:17:38.169Z (p_5_8b92b997)"
+s08,2026-12-31,13797,true,0,"manual.start 13:17:45.914Z -> save 13:17:59.711Z (p_6_a88f0a80)"
+s09,2027-01-02,14642,true,0,"manual.start 13:18:03.841Z -> save 13:18:18.483Z (p_7_c2791068)"
+s10,2027-01-02,53371,true,1,"blocked once 13:18:39.644Z [V3]; saved 13:19:17.685Z (p_8_2e817b0f)"
