@@ -73,6 +73,16 @@ describe("no secret reaches the browser (criterion 2)", () => {
     const js = files().find((f) => f.name === "app.js")!.text;
     expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
   });
+
+  it("includes inline searchable place autocomplete for manual stops and posts", () => {
+    const js = files().find((f) => f.name === "app.js")!.text;
+    const css = files().find((f) => f.name === "style.css")!.text;
+    expect(js).toContain("function normalizeText(");
+    expect(js).toContain("function placePicker(");
+    expect(js).toContain("new-stop-place");
+    expect(css).toContain(".place-picker");
+    expect(css).toContain(".place-suggestions");
+  });
 });
 
 describe("headers on every response", () => {
