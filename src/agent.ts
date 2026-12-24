@@ -76,6 +76,7 @@ export type AgentEvent =
       call: number;
       ms: number;
       ok: boolean;
+      timedOut: boolean;
       inputTokens: number;
       outputTokens: number;
     }
@@ -225,12 +226,13 @@ export async function runAgent<T>(opts: {
 
     modelCalls++;
     const calledAt = clock.now();
-    const modelEvent = (ok: boolean, u?: Usage) =>
+    const modelEvent = (ok: boolean, u?: Usage, timedOut = false) =>
       opts.onEvent?.({
         type: "model",
         call: modelCalls,
         ms: clock.now() - calledAt,
         ok,
+        timedOut,
         inputTokens: u?.inputTokens ?? 0,
         outputTokens: u?.outputTokens ?? 0,
       });
@@ -241,8 +243,8 @@ export async function runAgent<T>(opts: {
 
       reply = await model.next(modelMessages, controller.signal);
     } catch (error: unknown) {
-      modelEvent(false);
       const timedOut = controller.signal.aborted || elapsedMs() >= limits.maxSeconds * 1000;
+      modelEvent(false, undefined, timedOut);
 
       if (timedOut) {
         console.error(`[Agent] Model call ${modelCalls} timed out.`);

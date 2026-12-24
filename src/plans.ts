@@ -120,6 +120,7 @@ async function runModel<T>(
     store.activeAgentUsers.delete(ctx.userId);
   }
   log("run.end", {
+    kind,
     seconds: result.seconds,
     modelCalls: result.modelCalls,
     toolCalls: result.toolCalls.length,
