@@ -12,6 +12,7 @@ for (const u of config.seedUsers) {
     password: u.password,
     interests: [],
     isAdmin: config.adminIds.includes(u.id),
+    isBusiness: config.businessIds.includes(u.id),
   });
 }
 createApp(store, config.deps).listen(config.port, () => {

@@ -145,6 +145,7 @@ const TABS = [
   ["plan", "Lập kế hoạch"],
   ["visits", "Đã ghé thăm"],
   ["posts", "Bài đăng"],
+  ["companions", "Bạn đồng hành"],
 ];
 
 function go(tab) {
@@ -1563,12 +1564,12 @@ function postCard(p) {
   );
 }
 
-function newPostForm() {
+function newPostForm(isBusiness) {
   const kind = h(
     "select",
     {},
     h("option", { value: "moment" }, "Khoảnh khắc"),
-    h("option", { value: "promo" }, "Quảng bá (cần duyệt)"),
+    isBusiness ? h("option", { value: "promo" }, "Quảng bá (doanh nghiệp, cần duyệt)") : null,
   );
   const text = h("textarea", { maxlength: 500, rows: 3, required: true });
   const place = h("input", { placeholder: "Ví dụ: p001" });
@@ -1614,7 +1615,7 @@ async function viewPosts(root) {
 
   if (state.userId) {
     const [me, mine] = await Promise.all([api("GET", "/me"), api("GET", "/me/posts")]);
-    root.append(newPostForm());
+    root.append(newPostForm(me.isBusiness === true));
 
     if (me.isAdmin) {
       const pending = (await api("GET", "/posts/pending")).posts;
@@ -1652,6 +1653,102 @@ async function viewPosts(root) {
   );
 }
 
+// ---------- Bạn đồng hành (opt-in, điểm phù hợp AI, chặn/báo cáo) ----------
+
+async function viewCompanions(root) {
+  if (!state.userId) return needSignIn(root);
+  const data = await api("GET", "/companions");
+  root.append(h("h2", {}, "Bạn đồng hành"));
+
+  root.append(
+    h(
+      "div",
+      { class: "card row" },
+      h(
+        "span",
+        {},
+        data.optIn
+          ? "Bạn đang bật hiển thị để tìm bạn đồng hành."
+          : "Bạn đang ẩn khỏi danh sách bạn đồng hành.",
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          class: data.optIn ? "" : "primary",
+          onclick: act(async () => {
+            await api("PUT", "/me/companion-opt-in", { optIn: !data.optIn });
+            say(data.optIn ? "Đã tắt hiển thị." : "Đã bật tìm bạn đồng hành.", true);
+            render();
+          }),
+        },
+        data.optIn ? "Tắt hiển thị" : "Bật tham gia (Opt-in)",
+      ),
+    ),
+  );
+
+  root.append(
+    h("h3", {}, "Gợi ý phù hợp"),
+    ...(data.matches.length === 0
+      ? [h("p", { class: "muted" }, "Chưa có thành viên phù hợp nào bật tham gia.")]
+      : data.matches.map((m) => {
+          const reasonInput = h("input", {
+            maxlength: 300,
+            placeholder: "Lý do báo cáo",
+            required: true,
+          });
+          return h(
+            "div",
+            { class: "card" },
+            h(
+              "p",
+              {},
+              h("strong", {}, m.userId),
+              ` · Độ phù hợp: ${m.matchScore}/100 (${m.scoredBy === "model" ? "AI" : "Fallback"})`,
+            ),
+            h("p", { class: "muted" }, m.reason),
+            m.sharedInterests.length
+              ? h("p", {}, `Sở thích chung: ${m.sharedInterests.join(", ")}`)
+              : null,
+            m.sharedPlaces.length
+              ? h("p", {}, `Địa điểm chung: ${m.sharedPlaces.join(", ")}`)
+              : null,
+            h(
+              "div",
+              { class: "row" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  onclick: act(async () => {
+                    await api("POST", `/companions/${encodeURIComponent(m.userId)}/block`);
+                    say(`Đã chặn ${m.userId}.`, true);
+                    render();
+                  }),
+                },
+                "Chặn",
+              ),
+              h(
+                "form",
+                {
+                  class: "row",
+                  onsubmit: act(async () => {
+                    await api("POST", `/companions/${encodeURIComponent(m.userId)}/report`, {
+                      reason: reasonInput.value,
+                    });
+                    reasonInput.value = "";
+                    say(`Đã báo cáo ${m.userId}.`, true);
+                  }),
+                },
+                reasonInput,
+                h("button", {}, "Báo cáo"),
+              ),
+            ),
+          );
+        })),
+  );
+}
+
 const views = {
   search: viewSearch,
   interests: viewInterests,
@@ -1659,6 +1756,7 @@ const views = {
   plan: viewPlan,
   visits: viewVisits,
   posts: viewPosts,
+  companions: viewCompanions,
 };
 
 async function render() {

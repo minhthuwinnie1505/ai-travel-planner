@@ -64,4 +64,55 @@ describe("observability", () => {
     expect(lines[2]).toMatchObject({ tool: "unknown", structureOk: false, ok: false });
     expect(JSON.stringify(lines)).not.toContain("example.com");
   });
+
+  it("exposes read-only /ops/logs and /ops/traces/:id to OPS_READ_TOKEN or admins only", async () => {
+    const api = mkApi({ opsReadToken: "read-secret-tok" });
+    api.store.users.get("an")!.isAdmin = true;
+    const { id: groupId } = await mkGroup(api);
+    api.models.push(scripted());
+    await api.as("linh").post(`/groups/${groupId}/proposals`, { date: "2026-12-24" });
+    const runId = api.store.runs[0]!.id;
+
+    // Unauthenticated or wrong token -> 401
+    expect((await request(api.app).get("/ops/logs")).status).toBe(401);
+    expect(
+      (await request(api.app).get("/ops/logs").set("Authorization", "Bearer wrong-tok")).status,
+    ).toBe(401);
+    expect((await request(api.app).get(`/ops/traces/${runId}`)).status).toBe(401);
+
+    // Signed-in regular member -> 403
+    expect((await api.as("linh").get("/ops/logs")).status).toBe(403);
+    expect((await api.as("linh").get(`/ops/traces/${runId}`)).status).toBe(403);
+
+    // Read-only OPS_READ_TOKEN -> 200 and filtered properly
+    const byToken = await request(api.app)
+      .get(`/ops/logs?event=tool.call&id=${encodeURIComponent(runId)}`)
+      .set("Authorization", "Bearer read-secret-tok");
+    expect(byToken.status).toBe(200);
+    expect(byToken.body.count).toBe(1);
+    expect(byToken.body.lines[0]).toMatchObject({
+      id: runId,
+      event: "tool.call",
+      tool: "unknown",
+    });
+    expect(JSON.stringify(byToken.body)).not.toContain("example.com");
+    expect(JSON.stringify(byToken.body)).not.toContain("read-secret-tok");
+
+    // Admin session -> 200 on trace endpoint, chronological order, 404 on unknown id
+    const trace = await api.as("an").get(`/ops/traces/${runId}`);
+    expect(trace.status).toBe(200);
+    expect(trace.body.id).toBe(runId);
+    expect(trace.body.lines.map((l: LogLine) => l.event)).toEqual([
+      "run.start",
+      "model.call",
+      "tool.call",
+      "model.call",
+      "repair.round",
+      "model.call",
+      "repair.round",
+      "model.call",
+      "run.end",
+    ]);
+    expect((await api.as("an").get("/ops/traces/does-not-exist")).status).toBe(404);
+  });
 });

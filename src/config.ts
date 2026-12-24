@@ -14,6 +14,8 @@ export interface Config {
   seedUsers: { id: string; password: string }[];
   /** Seeded user ids with admin rights (post moderation, PA#5 scope item 9). Server config only — never a client claim. */
   adminIds: string[];
+  /** Seeded user ids with business rights (may create promotional posts). Server config only. */
+  businessIds: string[];
 }
 
 /**
@@ -98,6 +100,10 @@ export function loadConfig(env: Env): Config {
       .split(",")
       .map((id) => id.trim())
       .filter(Boolean),
+    businessIds: (env.SEED_BUSINESS_IDS || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
     deps: {
       dataset,
       holidays,
@@ -107,6 +113,7 @@ export function loadConfig(env: Env): Config {
       // whatever DEV_AUTH says.
       devAuth: !production,
       commit: env.GIT_COMMIT || env.RENDER_GIT_COMMIT || "unknown",
+      opsReadToken: env.OPS_READ_TOKEN?.trim() || undefined,
     },
   };
 }
