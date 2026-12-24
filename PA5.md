@@ -14,7 +14,7 @@
 | Manual mode vs. agent     | [`docs/manual-vs-agent.md`](docs/manual-vs-agent.md) · [`scripts/manual-vs-agent/results-agent.csv`](scripts/manual-vs-agent/results-agent.csv)                                                                                  |
 | What we did not build/cut | [What we did not manage](#what-we-did-not-manage) below                                                                                                                                                                          |
 | AI log, self-assessment   | [`AI-LOG.md`](AI-LOG.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md)                                                                                                                                               |
-| Walkthrough recording     | **pending** — see [What we did not manage](#what-we-did-not-manage)                                                                                                                                                              |
+| Walkthrough recording     | https://youtu.be/vfzYKN4lhaQ                                                                                                                                                                                                     |
 | Checks and tests          | `npm ci`, then `npm run check` (lint, format, typecheck, 35 test files / 407 tests)                                                                                                                                              |
 
 ## 1. Deploy, and rolling back
@@ -94,7 +94,6 @@ was updated in PR #32 to stop duplicate post-merge `push` runs on `main` (runs o
 
 ## What we did not manage
 
-- **Walkthrough recording (≤ 12 min):** Not yet recorded.
 - **Full 10-request manual-vs-agent comparison:** Partial live agent runs (`s01`–`s04`) are recorded, and the script bug is fixed, but `s05`–`s10` and all 10 human manual-mode runs remain to be executed by a team member at the keyboard.
 - **Interactive map & embedded licensed photos:** Credits/outbound OpenStreetMap & Wikimedia links and a visit-coordinate table are shipped instead due to CSP (`img-src 'self' data:`) and no bundled image files.
 - **External persistent log sink:** `/ops/logs` and `/ops/traces/:id` serve a bounded 2,000-line in-process ring (resets on restart); older logs require Render's dashboard Logs tab.

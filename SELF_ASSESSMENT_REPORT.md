@@ -14,7 +14,6 @@ Claims reflect what the repository, CI runs, and live Render deployment (`https:
 
 ## What we did not manage
 
-- **Walkthrough recording (≤ 12 min):** Not yet recorded before this commit.
 - **Full 10-request manual-vs-agent comparison:** Partial live agent timings (`s01`–`s04`) are recorded and the missing `Idempotency-Key` bug in `run-agent-timing.mjs` is fixed; `s05`–`s10` and all 10 human manual-mode runs remain pending.
 - **Interactive map & embedded licensed photos:** Shipped as credited OpenStreetMap/Wikimedia outbound links and a visit-coordinate table under CSP `img-src 'self' data:`.
 - **External persistent log sink:** `/ops/logs` and `/ops/traces/:id` keep a bounded 2,000-line in-process ring (resets on restart); older logs live in Render's dashboard Logs tab.
