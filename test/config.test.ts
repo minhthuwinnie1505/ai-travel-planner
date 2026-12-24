@@ -78,6 +78,17 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, SEED_USERS: "linh" })).toThrow(/SEED_USERS/);
   });
 
+  it("parses SEED_ADMIN_IDS and SEED_BUSINESS_IDS as trimmed comma-separated ids", () => {
+    const base = { DATA_DIR: dataDir() };
+    const cfg = loadConfig({
+      ...base,
+      SEED_ADMIN_IDS: "u1, u2 ",
+      SEED_BUSINESS_IDS: " u4 ",
+    });
+    expect(cfg.adminIds).toEqual(["u1", "u2"]);
+    expect(cfg.businessIds).toEqual(["u4"]);
+  });
+
   it("uses PORT, defaulting to 3000", () => {
     const base = { DATA_DIR: dataDir() };
     expect(loadConfig({ ...base }).port).toBe(3000);

@@ -13,11 +13,19 @@ describe("posts: moments, promotional approval, likes, comments", () => {
     expect(list.body.posts.map((p: { id: string }) => p.id)).toContain(created.body.id);
   });
 
-  it("a promo post is pending until an admin approves it, invisible to a stranger until then", async () => {
+  it("a promo post requires a business account, is pending until an admin approves it, and is invisible to a stranger until then", async () => {
     const api = mkApi();
     api.store.users.get("an")!.isAdmin = true;
+    api.store.users.get("linh")!.isBusiness = true;
+
+    // A regular member cannot submit a promotional post.
+    const refused = await api.as("binh").post("/posts", { kind: "promo", text: "50% off!" });
+    expect(refused.status).toBe(403);
+    expect(refused.body.type).toContain("not-business");
+    expect(api.store.posts).toHaveLength(0);
 
     const created = await api.as("linh").post("/posts", { kind: "promo", text: "50% off!" });
+    expect(created.status).toBe(201);
     expect(created.body.status).toBe("pending_approval");
 
     // Not in the public list yet.
@@ -28,8 +36,9 @@ describe("posts: moments, promotional approval, likes, comments", () => {
     expect((await api.as("binh").get(`/posts/${created.body.id}`)).status).toBe(404);
     // The author can still see their own pending post.
     expect((await api.as("linh").get(`/posts/${created.body.id}`)).status).toBe(200);
-    // A non-admin can't approve it.
+    // A non-admin (including the business author) can't approve it.
     expect((await api.as("binh").post(`/posts/${created.body.id}/approve`)).status).toBe(403);
+    expect((await api.as("linh").post(`/posts/${created.body.id}/approve`)).status).toBe(403);
 
     const approved = await api.as("an").post(`/posts/${created.body.id}/approve`);
     expect(approved.status).toBe(200);
@@ -45,6 +54,7 @@ describe("posts: moments, promotional approval, likes, comments", () => {
   it("an admin can reject a promo post instead, and it stays invisible to everyone else", async () => {
     const api = mkApi();
     api.store.users.get("an")!.isAdmin = true;
+    api.store.users.get("linh")!.isBusiness = true;
     const created = await api.as("linh").post("/posts", { kind: "promo", text: "Buy now!" });
 
     const rejected = await api.as("an").post(`/posts/${created.body.id}/reject`);
@@ -57,6 +67,7 @@ describe("posts: moments, promotional approval, likes, comments", () => {
   it("GET /posts/pending lists the moderation queue, admin only", async () => {
     const api = mkApi();
     api.store.users.get("an")!.isAdmin = true;
+    api.store.users.get("linh")!.isBusiness = true;
     await api.as("linh").post("/posts", { kind: "promo", text: "Ad 1" });
     await api.as("linh").post("/posts", { kind: "moment", text: "Not a promo" });
 
@@ -68,6 +79,7 @@ describe("posts: moments, promotional approval, likes, comments", () => {
 
   it("GET /me/posts shows the author's own posts regardless of status", async () => {
     const api = mkApi();
+    api.store.users.get("linh")!.isBusiness = true;
     await api.as("linh").post("/posts", { kind: "promo", text: "mine, pending" });
     await api.as("linh").post("/posts", { kind: "moment", text: "mine, visible" });
     await api.as("binh").post("/posts", { kind: "moment", text: "not mine" });
@@ -98,6 +110,7 @@ describe("posts: moments, promotional approval, likes, comments", () => {
 
   it("can't like or comment on a post that isn't visible", async () => {
     const api = mkApi();
+    api.store.users.get("linh")!.isBusiness = true;
     const created = await api.as("linh").post("/posts", { kind: "promo", text: "pending ad" });
     expect((await api.as("an").post(`/posts/${created.body.id}/like`)).status).toBe(404);
     expect(

@@ -62,3 +62,20 @@ read this alongside the host's own log search.
 only on the transition — a steady outage logs `alert.fired` once, not on every run. Fields: `alert`
 (the name from `/ops/dashboard`'s `alerts[].name`), `detail` (the same plain-language reason, with the
 counts that tripped it — no user data).
+
+## Read-only logs and traces (for markers)
+
+`GET /ops/logs` and `GET /ops/traces/:id` expose the bounded in-process structured log buffer (last
+2,000 lines, newest discarded last on overflow; resets on restart) as **read-only** JSON so markers
+can inspect run logs and traces without needing Render dashboard access.
+
+- **Auth:** `Authorization: Bearer <OPS_READ_TOKEN>` (timing-safe compare against server env
+  `OPS_READ_TOKEN`) **or** an authenticated admin session (`isAdmin === true`). Missing/invalid
+  token: `401 unauthenticated`. Signed-in non-admin: `403 not-admin`.
+- **`GET /ops/logs?limit=100&id=<runId>&event=<event>`:** returns `200 { count, lines }` newest
+  last (chronological). `limit` is clamped to `1..500` (default `100`).
+- **`GET /ops/traces/:id`:** returns `200 { id, lines }` in chronological order for that run id, or
+  `404 trace-not-found` if no buffered line matches `:id`.
+- **Privacy:** lines come straight from the structured logger (`src/log.ts`), so they contain only
+  ids, counts, durations, rule codes, token counts and event names — never names, emails, passwords,
+  bearer tokens, model keys, prompts or tool arguments.

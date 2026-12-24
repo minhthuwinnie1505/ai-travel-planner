@@ -8,25 +8,25 @@ Two kinds of post, told apart only by moderation, not by shape:
 - **`promo`** (promotional): held as `pending_approval` until an admin approves it; invisible to
   everyone but its author and admins until then.
 
-An admin is a seeded user id listed in `SEED_ADMIN_IDS` (`src/config.ts`); there is no in-app way to
-grant admin, matching this project's existing "identity comes from the session, never from a client
-value" rule (`CLAUDE.md`) — an admin is who the deployment's operator configured, not who a caller
-claims to be.
+An admin is a seeded user id listed in `SEED_ADMIN_IDS` (`src/config.ts`); a business account is a
+seeded user id listed in `SEED_BUSINESS_IDS`. There is no in-app way to grant either role, matching
+this project's existing "identity comes from the session, never from a client value" rule
+(`CLAUDE.md`) — roles are who the deployment's operator configured, not who a caller claims to be.
 
 ## Endpoints
 
-| Endpoint                    | Who                   | Result                                                                                                                                                                         |
-| --------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /posts`               | signed in             | `{kind:"moment"\|"promo", text, placeId?}` → `201` post. `kind` must be one of the two, `text` 1–500 chars, `placeId` (if given) must exist. `400 validation-error` otherwise. |
-| `GET /posts`                | anyone                | `200 {posts:[...]}`: every `visible` post, newest first.                                                                                                                       |
-| `GET /posts/{id}`           | anyone, author, admin | A `visible` post: `200` for anyone. A `pending_approval`/`rejected` post: `200` for its author or an admin, `404 post-not-found` for anyone else. Unknown id: `404`.           |
-| `GET /me/posts`             | signed in             | `200 {posts:[...]}`: the caller's own posts, any status, newest first.                                                                                                         |
-| `GET /posts/pending`        | admin                 | `200 {posts:[...]}`: every `pending_approval` post (the moderation queue). `403 not-admin` otherwise.                                                                          |
-| `POST /posts/{id}/approve`  | admin                 | `pending_approval` → `visible`. `200` post. Not pending: `409 post-not-pending`. `403 not-admin` otherwise.                                                                    |
-| `POST /posts/{id}/reject`   | admin                 | `pending_approval` → `rejected`. `200` post. Not pending: `409 post-not-pending`. `403 not-admin` otherwise.                                                                   |
-| `POST /posts/{id}/like`     | signed in             | Idempotent: caller's id added to the post's likers. `200` post. Post not `visible`: `404`.                                                                                     |
-| `POST /posts/{id}/unlike`   | signed in             | Idempotent: caller's id removed. `200` post. Post not `visible`: `404`.                                                                                                        |
-| `POST /posts/{id}/comments` | signed in             | `{text}`, 1–300 chars. Post not `visible`: `404`. `201` post (with the new comment appended).                                                                                  |
+| Endpoint                    | Who                                | Result                                                                                                                                                                                                                                         |
+| --------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /posts`               | signed in (`business` for `promo`) | `{kind:"moment"\|"promo", text, placeId?}` → `201` post. `kind` must be one of the two, `text` 1–500 chars, `placeId` (if given) must exist. `kind:"promo"` from a non-business account: `403 not-business`. `400 validation-error` otherwise. |
+| `GET /posts`                | anyone                             | `200 {posts:[...]}`: every `visible` post, newest first.                                                                                                                                                                                       |
+| `GET /posts/{id}`           | anyone, author, admin              | A `visible` post: `200` for anyone. A `pending_approval`/`rejected` post: `200` for its author or an admin, `404 post-not-found` for anyone else. Unknown id: `404`.                                                                           |
+| `GET /me/posts`             | signed in                          | `200 {posts:[...]}`: the caller's own posts, any status, newest first.                                                                                                                                                                         |
+| `GET /posts/pending`        | admin                              | `200 {posts:[...]}`: every `pending_approval` post (the moderation queue). `403 not-admin` otherwise.                                                                                                                                          |
+| `POST /posts/{id}/approve`  | admin                              | `pending_approval` → `visible`. `200` post. Not pending: `409 post-not-pending`. `403 not-admin` otherwise.                                                                                                                                    |
+| `POST /posts/{id}/reject`   | admin                              | `pending_approval` → `rejected`. `200` post. Not pending: `409 post-not-pending`. `403 not-admin` otherwise.                                                                                                                                   |
+| `POST /posts/{id}/like`     | signed in                          | Idempotent: caller's id added to the post's likers. `200` post. Post not `visible`: `404`.                                                                                                                                                     |
+| `POST /posts/{id}/unlike`   | signed in                          | Idempotent: caller's id removed. `200` post. Post not `visible`: `404`.                                                                                                                                                                        |
+| `POST /posts/{id}/comments` | signed in                          | `{text}`, 1–300 chars. Post not `visible`: `404`. `201` post (with the new comment appended).                                                                                                                                                  |
 
 ## Post object
 
