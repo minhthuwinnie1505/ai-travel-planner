@@ -1,9 +1,10 @@
+import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Clock, Limits, Model } from "./agent.js";
 import { authenticate, loginHandler, logoutHandler } from "./auth.js";
 import { EMPTY_DATASET, type Dataset, type Holiday } from "./data.js";
-import { stdoutSink, type LogSink } from "./log.js";
+import { LogBuffer, stdoutSink, type LogSink } from "./log.js";
 import { attachMetrics, pricingFromEnv } from "./metrics.js";
 import {
   createGroupHandler,
@@ -72,6 +73,8 @@ export interface Deps {
   log?: LogSink;
   /** The deployed commit, shown by GET /version. */
   commit?: string;
+  /** Optional read-only bearer token for GET /ops/logs and GET /ops/traces/:id. */
+  opsReadToken?: string;
 }
 
 const DEFAULT_DEPS: Deps = {
@@ -97,9 +100,27 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   const deps: Deps = { ...DEFAULT_DEPS, ...overrides };
   // Every event any handler logs through deps.log also feeds the in-process SLO/alert tracker
   // (docs/observability/slo.md), without changing what callers pass to logEvent.
-  const { log, metrics } = attachMetrics(deps.log, pricingFromEnv(process.env));
-  deps.log = log;
+  const { log: metricsLog, metrics } = attachMetrics(deps.log, pricingFromEnv(process.env));
+  const logBuffer = new LogBuffer();
+  deps.log = (line) => {
+    logBuffer.push(line);
+    metricsLog(line);
+  };
   const userOf = (req: Request) => authenticate(req, store, deps.devAuth);
+  const requireOpsRead = (req: Request): void => {
+    const auth = req.header("Authorization");
+    if (auth?.startsWith("Bearer ") && deps.opsReadToken) {
+      const provided = Buffer.from(auth.slice(7).trim(), "utf8");
+      const expected = Buffer.from(deps.opsReadToken, "utf8");
+      if (provided.length === expected.length && timingSafeEqual(provided, expected)) {
+        return;
+      }
+    }
+    const callerId = userOf(req);
+    if (store.users.get(callerId)?.isAdmin !== true) {
+      throw new ProblemError(403, "not-admin", "Admins only", "This action is for admins only.");
+    }
+  };
   const app = express();
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
@@ -133,6 +154,35 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.get("/ops/alerts", (_req, res) => {
     res.json({ alerts: metrics.snapshot().alerts.filter((a) => a.firing) });
   });
+  app.get(
+    "/ops/logs",
+    wrap((req, res) => {
+      requireOpsRead(req);
+      const limitRaw = typeof req.query.limit === "string" ? Number(req.query.limit) : undefined;
+      const id = typeof req.query.id === "string" && req.query.id ? req.query.id : undefined;
+      const event =
+        typeof req.query.event === "string" && req.query.event ? req.query.event : undefined;
+      const lines = logBuffer.query({ limit: limitRaw, id, event });
+      res.json({ count: lines.length, lines });
+    }),
+  );
+  app.get(
+    "/ops/traces/:id",
+    wrap((req, res) => {
+      requireOpsRead(req);
+      const id = req.params.id ?? "";
+      const lines = logBuffer.trace(id);
+      if (lines.length === 0) {
+        throw new ProblemError(
+          404,
+          "trace-not-found",
+          "Trace not found",
+          "No buffered log lines for this id.",
+        );
+      }
+      res.json({ id, lines });
+    }),
+  );
 
   app.post("/auth/login", wrap(loginHandler(store)));
   app.post("/auth/logout", wrap(logoutHandler(store, deps.devAuth)));

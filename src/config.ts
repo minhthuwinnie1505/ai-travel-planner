@@ -113,6 +113,7 @@ export function loadConfig(env: Env): Config {
       // whatever DEV_AUTH says.
       devAuth: !production,
       commit: env.GIT_COMMIT || env.RENDER_GIT_COMMIT || "unknown",
+      opsReadToken: env.OPS_READ_TOKEN?.trim() || undefined,
     },
   };
 }
