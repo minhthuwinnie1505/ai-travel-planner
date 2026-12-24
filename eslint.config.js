@@ -22,4 +22,16 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // One-off operational scripts (run by hand, not imported by the app or the test suite): plain
+    // JavaScript against Node.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        process: "readonly",
+        console: "readonly",
+        fetch: "readonly",
+      },
+    },
+  },
 );
