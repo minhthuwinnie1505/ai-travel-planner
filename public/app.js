@@ -304,7 +304,7 @@ async function viewSearch(root) {
           h(
             "span",
             { class: "muted" },
-            `${typeLabel(p.type)} · ${p.district} · Mức giá ${p.priceLevel} · Vé ${fmt(p.ticketPrice ?? 0)}${p.outdoor ? " · Ngoài trời" : ""}`,
+            `Mã ${p.id} · ${typeLabel(p.type)} · ${p.district} · Mức giá ${p.priceLevel} · Vé ${fmt(p.ticketPrice ?? 0)}${p.outdoor ? " · Ngoài trời" : ""}`,
           ),
           h(
             "button",

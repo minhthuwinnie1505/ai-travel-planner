@@ -2,8 +2,9 @@ import { z } from "zod";
 import type { AgentTask } from "./agent.js";
 import type { Forecast } from "./data.js";
 import { sanitizeInterest } from "./privacy.js";
-import type { Stop } from "./schedule.js";
-import { weekdayOf } from "./search.js";
+import { retimeStops, type Stop } from "./schedule.js";
+import { isOpenDuring, weekdayOf } from "./search.js";
+import { travelMinutes } from "./travel.js";
 import { memberIdOfRef, type ToolContext } from "./tools.js";
 import { validateSchedule, type Violation } from "./validator.js";
 
@@ -181,6 +182,8 @@ export function scheduleTask(
       `- Do not invent prices, menu items, or opening hours.\n` +
       `- Respect the lowest applicable member spending cap and the group total budget.\n` +
       `- Keep all pinned places in the schedule.\n` +
+      `- Stops never overlap: each starts after the previous one ends plus travel time.\n` +
+      `- You do not need every confirmed place: 3 to 5 stops are enough.\n` +
       `- Do not include removed places.\n` +
       `- Do not add extra properties to the JSON output.\n\n` +
       `FINAL ANSWER FORMAT:\n` +
@@ -210,7 +213,19 @@ export function scheduleTask(
         })),
       }));
 
-      return { ok: true, value: stops };
+      const placeOf = (id: string) => ctx.places.find((p) => p.id === id);
+      // An invented place is left for the validator (V1) to report.
+      if (stops.some((s) => !placeOf(s.placeId))) return { ok: true, value: stops };
+
+      return {
+        ok: true,
+        value: retimeStops(
+          stops,
+          (a, b) => travelMinutes(placeOf(a)!, placeOf(b)!),
+          (s) => isOpenDuring(placeOf(s.placeId)!, weekdayOf(req.date), s.start, s.end),
+          (s) => confirmed.pinned.includes(s.placeId),
+        ),
+      };
     },
 
     check: (stops) => {

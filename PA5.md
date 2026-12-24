@@ -15,7 +15,7 @@
 | What we did not build/cut | [What we did not manage](#what-we-did-not-manage) below                                                                                                                                                                          |
 | AI log, self-assessment   | [`AI-LOG.md`](AI-LOG.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md)                                                                                                                                               |
 | Walkthrough recording     | **pending** — see [What we did not manage](#what-we-did-not-manage)                                                                                                                                                              |
-| Checks and tests          | `npm ci`, then `npm run check` (lint, format, typecheck, 34 test files / 405 tests)                                                                                                                                              |
+| Checks and tests          | `npm ci`, then `npm run check` (lint, format, typecheck, 35 test files / 407 tests)                                                                                                                                              |
 
 ## 1. Deploy, and rolling back
 
