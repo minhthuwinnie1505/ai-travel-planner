@@ -22,7 +22,7 @@ cp .env.example .env
 
 Open `.env` and configure the model provider.
 
-#### Gemini API configuration (used by CI and the PA#4 marking run)
+#### Gemini API configuration
 
 1. Visit [Google AI Studio](https://aistudio.google.com/apikey).
 2. Sign in and create an API key.
@@ -37,13 +37,6 @@ MODEL_API_KEY=your_gemini_api_key
 ```
 
 Replace `your_gemini_api_key` with your own API key.
-
-#### Groq API configuration (alternative)
-
-The Groq adapter is still supported (`MODEL_PROVIDER=groq`, `MODEL_NAME=qwen/qwen3.8-27b`, key from
-[Groq Console](https://console.groq.com/keys)). On the free plan it hit per-minute and daily token limits
-in the PA#4 CI run (`.github/workflows/eval.yml`, run 49686313346: 1 of 12 dev requests and 0 of 14 own
-requests produced a plan, with HTTP 429 in the log), so CI and the marking run use Gemini.
 
 **Important:**
 
@@ -73,10 +66,9 @@ requests produced a plan, with HTTP 429 in the log), so CI and the marking run u
 ## Secrets and model configuration
 
 - Secrets live only in `.env` (gitignored). `.env.example` lists every variable without values.
-- The application supports configurable model providers through `MODEL_PROVIDER`, `MODEL_NAME`, and `MODEL_API_KEY` (`gemini` and `groq`).
+- The application supports configurable model providers through `MODEL_PROVIDER`, `MODEL_NAME`, and `MODEL_API_KEY` (set `MODEL_PROVIDER=gemini`).
 - **Current provider:** Gemini. The deployment logged `gemini-3.5-flash-lite` in its `model.call` lines on 2026-12-24; CI reads the model from repository secrets or variables and defaults to the same model (`.github/workflows/eval.yml`). `PA4.md` records that `MODEL_NAME` was `gemini-4-hydrogen` on 2026-12-17.
 - **History:** the team started with Gemini, switched to Groq (`qwen/qwen3.8-27b`) during PA#3, and returned to Gemini in PA#4 after Groq's free-plan limits stopped runs from finishing.
-- Groq diagnostic runs did not produce valid plans; they are troubleshooting evidence, not evaluation results.
 - `runs/dev-1` was generated with Gemini during PA#3 and is kept as historical evidence.
 - Configure your own provider API key before running the application. Provider rate limits and usage quotas may apply.
 - Never commit API keys or other secrets.
@@ -128,7 +120,7 @@ development (`sample-placeholder-NOT-the-shared-set`).
 
 ## Evaluation and model cost
 
-The archived evaluation in `runs/dev-1` belongs to the initial Gemini integration attempt, before the team tried Groq. It used `gemini-3.5-flash-lite`.
+The archived evaluation in `runs/dev-1` belongs to the initial Gemini integration attempt, made during PA#3. It used `gemini-3.5-flash-lite`.
 
 Results from `runs/dev-1/summary.json` (12 dev-set requests):
 

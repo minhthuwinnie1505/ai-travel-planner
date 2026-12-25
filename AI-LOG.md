@@ -59,6 +59,8 @@
 
 ## Entry 6: switch from Gemini to Groq
 
+_Superseded: this entry describes the PA#3 period. The project returned to Gemini in PA#4 (Entry 8) and uses Gemini now._
+
 - **Tool:** Groq API, using the `qwen/qwen3.8-27b` model.
 - **Used for:** Running the AI agent throughout the project development and testing process after switching the model provider from Gemini to Groq.
 - **Changed:** The project initially included a Gemini integration. The configuration was changed to use Groq by setting `MODEL_PROVIDER=groq` in the local `.env` file and configuring the Groq model through `MODEL_NAME`. The Groq adapter was used for the agent's model requests.
