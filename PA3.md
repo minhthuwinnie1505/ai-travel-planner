@@ -52,6 +52,8 @@ Use the **"Lập kế hoạch"** tab and the agent execution records.
 
 **Provider history:** Gemini was initially integrated and tested, but it did not work successfully for the project's requirements. The team switched to Groq to continue development and avoid potential Gemini API charges. The subsequent development and diagnostic workflow used Groq with `qwen/qwen3.8-27b`. The committed `runs/dev-1` artifact is an earlier batch run whose metadata identifies `gemini-3.5-flash-lite`; it must not be interpreted as a successful Gemini workflow or as a Groq evaluation.
 
+**Update after PA#3:** the team returned to Gemini in PA#4, and Gemini is the provider the project uses now. The Groq notes in this document describe the PA#3 period only.
+
 ### Criterion 3: The two confirmations
 
 Use the **"Lập kế hoạch"** tab.
