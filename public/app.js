@@ -13,6 +13,27 @@ const state = {
 
 const details = new Map();
 
+// Signing in survives a reload of this tab; each window keeps its own account.
+const SESSION_KEY = "atp-session";
+function keepSession() {
+  try {
+    const { token, userId, groupId, tab } = state;
+    if (token)
+      globalThis.sessionStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({ token, userId, groupId, tab }),
+      );
+    else globalThis.sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // storage can be blocked: the app then simply asks to sign in again
+  }
+}
+try {
+  Object.assign(state, JSON.parse(globalThis.sessionStorage.getItem(SESSION_KEY) ?? "{}"));
+} catch {
+  // nothing usable stored
+}
+
 const $ = (sel) => document.querySelector(sel);
 const fmt = (n) => `${Number(n).toLocaleString("vi-VN")} ₫`;
 
@@ -106,6 +127,12 @@ async function api(method, path, body, extraHeaders = {}) {
   });
 
   const data = await res.json().catch(() => ({}));
+
+  if (res.status === 401 && state.token) {
+    state.token = null;
+    state.userId = null;
+    keepSession();
+  }
 
   if (!res.ok) {
     const err = new Error(data.detail || data.title || `Lỗi ${res.status}`);
@@ -531,6 +558,7 @@ async function viewSearch(root) {
         photosBox(p),
 
         h("h3", {}, "Bản đồ"),
+        mapFrame(p),
         h(
           "p",
           {},
@@ -605,10 +633,23 @@ async function viewSearch(root) {
     detail.scrollIntoView?.();
   }
 
-  // The shared dataset ships photo credit metadata (author, license, a Wikimedia Commons page) but
-  // not the image files themselves (data/shared/README.md) — this app never fetches third-party
-  // images at request time (docs/contract/search.md), so a licensed photo is shown as a credited
-  // link out, not an <img>. A place with no licensed photo gets the category placeholder instead.
+  // Licensed photos come from Wikimedia Commons in the browser, always shown with their credit.
+  // A place with no licensed photo gets the category placeholder instead.
+  function mapFrame(p) {
+    const d = 0.004;
+    const bbox = [p.lng - d, p.lat - d, p.lng + d, p.lat + d].join(",");
+    return h("iframe", {
+      class: "map",
+      title: `Bản đồ ${p.name}`,
+      src: `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${p.lat},${p.lng}`,
+    });
+  }
+
+  const photoSrc = (page) =>
+    page?.startsWith("https://commons.wikimedia.org/wiki/File:")
+      ? `${page.replace("/wiki/File:", "/wiki/Special:FilePath/")}?width=480`
+      : null;
+
   function photosBox(p) {
     if (!p.images?.length) {
       return h(
@@ -625,6 +666,9 @@ async function viewSearch(root) {
         h(
           "li",
           {},
+          photoSrc(img.page)
+            ? h("img", { class: "photo", src: photoSrc(img.page), alt: p.name, loading: "lazy" })
+            : null,
           h("a", { href: img.page, target: "_blank", rel: "noopener noreferrer" }, "Xem ảnh gốc"),
           ` — Ảnh: ${img.author} (`,
           h(
@@ -1059,6 +1103,9 @@ async function viewPlan(root) {
   });
 
   const ask = h("button", { class: "primary" }, "Yêu cầu AI lập kế hoạch");
+  const from = h("input", { id: "p-from", type: "time", value: "08:00" });
+  const to = h("input", { id: "p-to", type: "time", value: "21:00" });
+  const startPicker = placePicker({ id: "p-start", placeholder: "Không bắt buộc" });
 
   root.append(
     h(
@@ -1079,6 +1126,8 @@ async function viewPlan(root) {
             const p = await api("POST", `/groups/${state.groupId}/proposals`, {
               date: date.value,
               preferences,
+              hours: { from: from.value, to: to.value },
+              startPlaceId: startPicker.resolveId() || undefined,
             });
 
             state.proposal = {
@@ -1099,6 +1148,9 @@ async function viewPlan(root) {
 
       field("Ngày", date),
       field("Sở thích / Yêu cầu", prefs),
+      field("Từ giờ", from),
+      field("Đến giờ", to),
+      field("Điểm xuất phát", startPicker.el),
       ask,
 
       h(
@@ -1129,6 +1181,8 @@ async function viewPlan(root) {
       ),
     ),
   );
+
+  await draftList(root);
 
   if (state.draft) {
     await renderDraft(root);
@@ -1241,8 +1295,45 @@ function renderProposal(root) {
   );
 }
 
+/** Opens a draft or a saved schedule in the editor. */
+async function openPlan(planId) {
+  const plan = await api("GET", `/plans/${encodeURIComponent(planId)}`);
+  const g = await api("GET", `/groups/${plan.groupId}`);
+  state.groupId = plan.groupId;
+  state.draft = {
+    plan,
+    stops: structuredClone(plan.stops),
+    members: g.memberIds,
+    key: crypto.randomUUID(),
+  };
+  state.proposal = null;
+  say("");
+  await render();
+}
+
+async function draftList(root) {
+  const { plans } = await api("GET", `/groups/${state.groupId}/drafts`);
+  if (plans.length === 0) return;
+  root.append(
+    h(
+      "section",
+      { class: "card" },
+      h("h3", {}, "Bản nháp bạn mở được"),
+      plans.map((p) =>
+        h(
+          "div",
+          { class: "row" },
+          `Ngày ${p.date} · tạo bởi ${p.ownerId} · ${p.stops.length} điểm dừng`,
+          h("button", { type: "button", onclick: act(() => openPlan(p.id)) }, "Mở"),
+        ),
+      ),
+    ),
+  );
+}
+
 async function renderDraft(root) {
   const d = state.draft;
+  const isSaved = d.plan.status === "saved";
 
   for (const s of d.stops) {
     await placeDetail(s.placeId).catch(() => null);
@@ -1264,10 +1355,27 @@ async function renderDraft(root) {
           "Người khác vừa lưu một thay đổi. Bản mới nhất đã được tải lại — sửa lại thao tác của bạn trên đó.",
         );
         render();
-        return;
+        return false;
+      }
+      if (e.status === 422 && e.problem?.violations) {
+        d.plan = { ...d.plan, violations: e.problem.violations };
+        say("Máy chủ từ chối thay đổi này. Lịch trình đã chia sẻ được giữ nguyên.");
+        render();
+        return false;
       }
       throw e;
     }
+    return true;
+  };
+
+  // Drag and drop changes the order of the places; the time slots stay where they are.
+  const move = (fromIndex, toIndex) => {
+    if (fromIndex === toIndex) return;
+    const slots = d.stops.map((s) => ({ start: s.start, end: s.end }));
+    const [moved] = d.stops.splice(fromIndex, 1);
+    d.stops.splice(toIndex, 0, moved);
+    d.stops.forEach((s, i) => Object.assign(s, slots[i]));
+    render();
   };
 
   const stopCard = (s, i) => {
@@ -1308,11 +1416,30 @@ async function renderDraft(root) {
 
     return h(
       "div",
-      { class: "card" },
+      {
+        class: "card",
+        ondragover: (e) => e.preventDefault(),
+        ondrop: (e) => {
+          e.preventDefault();
+          const fromIndex = Number(e.dataTransfer.getData("text/plain"));
+          if (Number.isInteger(fromIndex) && d.stops[fromIndex]) move(fromIndex, i);
+        },
+      },
 
       h(
         "div",
         { class: "row" },
+
+        h(
+          "span",
+          {
+            class: "drag-handle",
+            draggable: "true",
+            title: "Kéo để đổi thứ tự",
+            ondragstart: (e) => e.dataTransfer.setData("text/plain", String(i)),
+          },
+          "⠿ Kéo",
+        ),
 
         h("strong", {}, place?.name ?? s.placeId),
 
@@ -1332,22 +1459,7 @@ async function renderDraft(root) {
           "Xóa điểm dừng",
         ),
 
-        h(
-          "button",
-          {
-            type: "button",
-            onclick: act(async () => {
-              const kind = globalThis.prompt(
-                "Báo lỗi điểm dừng: gõ 'closed' (đã đóng cửa) hoặc 'wrong_price' (giá sai)",
-                "closed",
-              );
-              if (!kind) return;
-              await api("POST", `/plans/${d.plan.id}/reports`, { placeId: s.placeId, kind });
-              say("Đã gửi báo cáo.", true);
-            }),
-          },
-          "Báo lỗi",
-        ),
+        reportControl(d.plan.id, s.placeId),
       ),
 
       s.items.length
@@ -1451,12 +1563,14 @@ async function renderDraft(root) {
       "section",
       { class: "card" },
 
-      h("h3", {}, "Bước 2: Kiểm tra, chỉnh sửa và lưu"),
+      h("h3", {}, isSaved ? "Sửa lịch trình đã lưu" : "Bước 2: Kiểm tra, chỉnh sửa và lưu"),
 
       h(
         "p",
         { class: "muted" },
-        "Bản nháp này chỉ hiển thị với bạn. Các thành viên khác sẽ không nhìn thấy cho đến khi bạn nhấn Lưu.",
+        isSaved
+          ? "Cả nhóm đang xem lịch trình này. Thay đổi chỉ được nhận khi vượt qua bước kiểm tra."
+          : "Bản nháp chỉ người tạo và người được mời cùng sửa thấy. Cả nhóm chỉ thấy sau khi Lưu.",
       ),
 
       warningBox(d.plan.warning),
@@ -1516,60 +1630,78 @@ async function renderDraft(root) {
         "div",
         { class: "row" },
 
-        h(
-          "button",
-          {
-            type: "button",
-            onclick: act(async () => {
-              await sync();
+        isSaved
+          ? null
+          : h(
+              "button",
+              {
+                type: "button",
+                onclick: act(async () => {
+                  if (!(await sync())) return;
 
-              say("Đã tính toán lại chi phí.", true);
-              render();
-            }),
-          },
-          "Tính toán lại",
-        ),
+                  say("Đã tính toán lại chi phí.", true);
+                  render();
+                }),
+              },
+              "Tính toán lại",
+            ),
 
-        h(
-          "button",
-          {
-            type: "button",
-            class: "primary",
-            onclick: act(async () => {
-              try {
-                await sync();
+        isSaved
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                onclick: act(async () => {
+                  if (!(await sync())) return;
+                  say("Đã lưu thay đổi cho cả nhóm.", true);
+                  render();
+                }),
+              },
+              "Lưu thay đổi",
+            )
+          : d.plan.ownerId === state.userId
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  class: "primary",
+                  onclick: act(async () => {
+                    try {
+                      if (!(await sync())) return;
 
-                // Nội dung hiển thị chính là nội dung được kiểm tra.
-                const r = await api(
-                  "POST",
-                  `/plans/${d.plan.id}/save`,
-                  { confirmed: true },
-                  { "Idempotency-Key": d.key },
-                );
+                      // Nội dung hiển thị chính là nội dung được kiểm tra.
+                      const r = await api(
+                        "POST",
+                        `/plans/${d.plan.id}/save`,
+                        { confirmed: true },
+                        { "Idempotency-Key": d.key },
+                      );
 
-                say(`Đã lưu và chia sẻ với ${r.sharedWith.length} thành viên.`, true);
+                      say(`Đã lưu và chia sẻ với ${r.sharedWith.length} thành viên.`, true);
 
-                state.draft = null;
-              } catch (e) {
-                if (e.status === 422 && e.problem?.violations) {
-                  d.plan = {
-                    ...d.plan,
-                    violations: e.problem.violations,
-                  };
+                      state.draft = null;
+                    } catch (e) {
+                      if (e.status === 422 && e.problem?.violations) {
+                        d.plan = {
+                          ...d.plan,
+                          violations: e.problem.violations,
+                        };
 
-                  say(
-                    "Không thể lưu: hệ thống phát hiện các vấn đề như danh sách phía trên. Chưa có nội dung nào được chia sẻ.",
-                  );
-                } else {
-                  throw e;
-                }
-              }
+                        say(
+                          "Không thể lưu: hệ thống phát hiện các vấn đề như danh sách phía trên. Chưa có nội dung nào được chia sẻ.",
+                        );
+                      } else {
+                        throw e;
+                      }
+                    }
 
-              render();
-            }),
-          },
-          "Lưu và chia sẻ",
-        ),
+                    render();
+                  }),
+                },
+                "Lưu và chia sẻ",
+              )
+            : null,
       ),
     ),
   );
@@ -1608,9 +1740,48 @@ async function renderSaved(root) {
         ),
 
         spendingTable(p.spending),
+
+        p.ownerId === state.userId || p.editorIds.includes(state.userId)
+          ? h("button", { type: "button", onclick: act(() => openPlan(p.id)) }, "Sửa")
+          : null,
+        reportList(p.id),
       ),
     );
   }
+}
+
+const REPORT_KINDS = {
+  closed: "Đã đóng cửa",
+  wrong_price: "Giá sai",
+  too_far: "Quá xa",
+  not_a_fit: "Không phù hợp",
+};
+
+function reportControl(planId, placeId) {
+  const kind = h(
+    "select",
+    { "aria-label": "Loại báo cáo" },
+    Object.entries(REPORT_KINDS).map(([value, label]) => h("option", { value }, label)),
+  );
+  return h(
+    "span",
+    { class: "row" },
+    kind,
+    h(
+      "button",
+      {
+        type: "button",
+        onclick: act(async () => {
+          await api("POST", `/plans/${encodeURIComponent(planId)}/reports`, {
+            placeId,
+            kind: kind.value,
+          });
+          say("Đã gửi báo cáo.", true);
+        }),
+      },
+      "Báo lỗi",
+    ),
+  );
 }
 
 // Danh sách báo cáo của lịch trình này, kèm mã lượt chạy để tìm trong log.
@@ -1633,7 +1804,7 @@ function reportList(planId) {
                   h(
                     "p",
                     {},
-                    `${r.placeId} · ${r.kind === "closed" ? "Đã đóng cửa" : "Giá sai"} · ${r.userId} · log id: ${r.runId}`,
+                    `${r.placeId} · ${REPORT_KINDS[r.kind] ?? r.kind} · ${r.userId} · log id: ${r.runId}`,
                   ),
                 )),
           );
@@ -1646,6 +1817,48 @@ function reportList(planId) {
 }
 
 // ---------- Đã ghé thăm (want-to-go, check-in, bản đồ các chuyến thăm) ----------
+
+/** The visited places drawn by their coordinates, north up. Built as SVG nodes, no third party. */
+function visitMap(visits) {
+  const points = [
+    ...new Map(visits.filter((v) => v.lat !== null).map((v) => [v.placeId, v])).values(),
+  ];
+  if (points.length === 0) return null;
+  const node = (tag, attrs, text) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  };
+  const lats = points.map((p) => p.lat);
+  const lngs = points.map((p) => p.lng);
+  const span = Math.max(
+    Math.max(...lats) - Math.min(...lats),
+    Math.max(...lngs) - Math.min(...lngs),
+    0.01,
+  );
+  const midLat = (Math.max(...lats) + Math.min(...lats)) / 2;
+  const midLng = (Math.max(...lngs) + Math.min(...lngs)) / 2;
+  const svg = node("svg", {
+    viewBox: "0 0 600 400",
+    class: "visit-map",
+    role: "img",
+    "aria-label": "Bản đồ các địa điểm đã ghé",
+  });
+  for (const p of points) {
+    const x = 300 + ((p.lng - midLng) / span) * 320;
+    const y = 200 - ((p.lat - midLat) / span) * 320;
+    svg.append(
+      node("circle", { cx: x, cy: y, r: 6, fill: "#c0392b" }),
+      node(
+        "text",
+        { x, y: y - 10, "font-size": 12, "text-anchor": "middle", fill: "currentColor" },
+        p.name,
+      ),
+    );
+  }
+  return svg;
+}
 
 async function viewVisits(root) {
   if (!state.userId) return needSignIn(root);
@@ -1668,6 +1881,7 @@ async function viewVisits(root) {
         ),
 
     h("h3", {}, "Bản đồ các chuyến thăm"),
+    visitMap(visits),
     visits.length === 0
       ? h("p", { class: "muted" }, "Bạn chưa check-in ở địa điểm nào.")
       : h(
@@ -1951,6 +2165,7 @@ const views = {
 };
 
 async function render() {
+  keepSession();
   renderHeader();
 
   const main = $("#main");
