@@ -262,3 +262,15 @@ _Superseded: this entry describes the PA#3 period. The project returned to Gemin
 - **Checks:** `npm run check` parts run locally (lint, format, typecheck, 37 test files / 419 tests); a two-browser
   run of the screens against a local server. Photos and map tiles were not loaded there (no network).
 - **Team review (Changed / Rejected):** to be written by the member who reviews the pull request.
+
+## Entry 19: what stays with the team (2027-01-01)
+
+Decided by 22127403 Thư.
+
+- **Human gate:** API keys, tokens and passwords; merging into `main`, which deploys; branch protection and
+  required checks; who is an admin or a business account. Written into `CLAUDE.md`. Entry 16 records that an
+  assistant set the role variables on Render before this rule existed.
+- **Tool: none.** Timing the manual mode by hand on the 10 scenarios (done by 22127253 Luật, Entry 17): the
+  number only means something if a person is measured.
+- **Tool: none.** The work shares and what each member accepted or rejected in a change: that is the team's
+  own judgement.
