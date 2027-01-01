@@ -31,8 +31,9 @@ backend on whatever the stops are now.
 
 ### Editing a saved schedule (v1.2)
 
-After Save, every member of the group may change the schedule with `PUT /plans/{id}/stops`
-`{stops, version}`.
+After Save, every member of the group can read the schedule; the creator and the invited editors may change
+it with `PUT /plans/{id}/stops` `{stops, version}` (anyone else in the group: `403 not-plan-owner`). The
+creator can invite an editor before or after Save.
 
 - `version` is required (`400 validation-error` without it); a stale one is `409 edit-conflict`.
 - The validator runs **before** the change is accepted. Any violation: `422 plan-violates-constraints`
