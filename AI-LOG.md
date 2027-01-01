@@ -245,3 +245,20 @@ _Superseded: this entry describes the PA#3 period. The project returned to Gemin
 - **Changed:** during the live manual test (`s01`–`s10` by Hoàng Trí Luật), Render auto-deployed PR #36 between `s03` and `s04`; `s01`–`s03` were preserved from the Render Logs screenshot and `s04`–`s10` from live `/ops/logs`. Checking PR #37 revealed that `x2z7` does not yet have `SEED_BUSINESS_IDS=u4` or `OPS_READ_TOKEN` configured (`isBusiness: false`, `/ops/logs` returns `401`), so `PA5.md` and `SELF_ASSESSMENT_REPORT.md` keep `80ym` as the primary verified URL while noting `x2z7` as the mirror in the walkthrough video.
 - **Rejected:** fabricating or hiding the `8/10` non-saved agent runs (`4` hit `90s` timeout, `3` hit `12` tool-call `502`, `1` blocked at Save with `422 V2`; `s04`/`s10` saved after `retimeStops`); instead documented all 10 honestly and lowered Criterion 4 claim to `9/15` (`89/100` total).
 - **Evidence:** PR #35 (`c0619e0`, CI 4/4 green); `scripts/manual-vs-agent/results-manual.csv` (`10/10` saved, median `44.80s`, `6` blocked saves); `scripts/manual-vs-agent/results-agent.csv` (`10/10` run, median `80.65s`, `2/10` saved); live `/ops/logs` captured `alert.fired` (`run-latency-high`, `run-success-rate-low`) and `alert.resolved` (`run-success-rate-low`).
+
+## Entry 18: PA#6 — gaps against the feature table (2027-01-01)
+
+- **Tool:** Claude (agent session).
+- **Brief (short):** "check my GitHub against the PA#6 rubric, and fix or add what is wrong or missing".
+- **Commit before the handoff:** `e1e93b6` (`main`); `git diff e1e93b6..7d4deb4` is what the assistant changed.
+- **Used for:** editing a saved schedule, the list of drafts a co-editor can open, refusing an empty Save, the
+  `too_far` and `not_a_fit` report kinds, start point and hours for the web agent, drag and drop, Wikimedia
+  photos and OpenStreetMap maps, staying signed in after a reload. Contract, then tests, then code.
+- **Changed:** the assistant's first contract let every group member edit a saved schedule. The existing test
+  "403 for non-owner on a saved plan" (`test/security-hardening.test.ts`) went red locally; the assistant kept
+  the test and narrowed the contract to the creator and invited editors (`d32d6f9`).
+- **Replaced on purpose:** the test "a saved plan cannot be edited any more" (`12f4204`), because the contract
+  changed (`f83c6be`): the PA#6 main flow has two members editing after Save.
+- **Checks:** `npm run check` parts run locally (lint, format, typecheck, 37 test files / 419 tests); a two-browser
+  run of the screens against a local server. Photos and map tiles were not loaded there (no network).
+- **Team review (Changed / Rejected):** to be written by the member who reviews the pull request.
