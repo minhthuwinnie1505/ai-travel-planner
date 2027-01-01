@@ -13,12 +13,13 @@ async function savedPlan(api: ReturnType<typeof mkApi>) {
     .as("linh")
     .post(`/plans/${planId}/save`, { confirmed: true })
     .set("Idempotency-Key", "k");
+  await api.as("linh").post(`/plans/${planId}/editors`, { userId: "an" });
   const plan = await api.as("linh").get(`/plans/${planId}`);
   return { groupId, planId, version: plan.body.version as number };
 }
 
 describe("editing a saved schedule together", () => {
-  it("lets any group member change it, and keeps the other member's change on a conflict", async () => {
+  it("lets an invited editor change it, and keeps the other member's change on a conflict", async () => {
     const api = mkApi();
     const { planId, version } = await savedPlan(api);
     const first = await api
@@ -46,6 +47,15 @@ describe("editing a saved schedule together", () => {
     const after = await api.as("an").get(`/plans/${planId}`);
     expect(after.body.stops[0].placeId).toBe("p1");
     expect(after.body.version).toBe(version);
+  });
+
+  it("refuses a group member who was not invited", async () => {
+    const api = mkApi();
+    const { planId, version } = await savedPlan(api);
+    const r = await api
+      .as("binh")
+      .put(`/plans/${planId}/stops`, { stops: [stop("p2", "09:00", "10:00")], version });
+    expect(r.status).toBe(403);
   });
 
   it("stays hidden from someone outside the group", async () => {
