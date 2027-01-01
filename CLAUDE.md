@@ -29,6 +29,7 @@
 - Never send names or email addresses to a model, only places and interests.
 - Never let the model read the database or calculate money; it works through the tools only.
 - Never edit `eval.mjs` or the shared dataset to get a better score; the evaluator is not ours to change.
+- The assistant does not decide these; a team member does them or approves them: API keys, tokens and passwords; merging into `main` (it deploys); branch protection and required checks; who is an admin or a business account.
 - Never take a member id from the model's tool arguments; the code decides whose data a tool may read.
 - Never put the model key in a `NEXT_PUBLIC_` or `VITE_` variable, or in any file under `public/`.
 - Never share a draft because a red warning exists; a schedule reaches the group only through Save, and Save re-runs the validator.
