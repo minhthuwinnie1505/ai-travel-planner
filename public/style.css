@@ -254,3 +254,20 @@ footer {
   cursor: grab;
   user-select: none;
 }
+
+/* The title and the sign-in share the first row; the sections get a row of their own. */
+header {
+  justify-content: space-between;
+}
+
+nav {
+  order: 3;
+  flex: 1 0 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+nav button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
