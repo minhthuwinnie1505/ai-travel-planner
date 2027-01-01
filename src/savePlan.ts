@@ -30,6 +30,9 @@ function parseBody(raw: unknown): SaveBody {
  */
 async function violationsOf(store: Store, deps: Deps, plan: Plan): Promise<Violation[]> {
   if (!plan.stops) return validatePlan(plan);
+  if (plan.stops.length === 0) {
+    return [{ code: "empty_plan", message: "The schedule has no stop yet." }];
+  }
   return validateSchedule(plan.stops, await validationContext(store, deps, plan));
 }
 

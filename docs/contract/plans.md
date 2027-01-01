@@ -13,7 +13,7 @@ Status: **v1**. Tests in `test/confirmations.test.ts`. `save-plan.md` covers the
    Confirming twice: `409 proposal-already-confirmed`.
 3. The creator reviews the draft `GET /plans/{id}` and may change it `PUT /plans/{id}/stops`
    `{stops:[...], version?}`; the response carries `violations` (a preview, nothing is refused yet).
-   A saved plan: `409 plan-already-saved`.
+   For a saved plan see "Editing a saved schedule" below.
 
 ### Editing together (PA#5 scope item 7)
 
@@ -28,6 +28,34 @@ a silent overwrite: `409 edit-conflict`, body includes `current` (the plan as it
 the caller can redo their change on top instead of losing it. Omitting `version` skips the check
 (an older client), so this is backward compatible. 4. **Second confirmation** `POST /plans/{id}/save` (see `save-plan.md`). The validator runs again in the
 backend on whatever the stops are now.
+
+### Editing a saved schedule (v1.2)
+
+After Save, every member of the group can read the schedule; the creator and the invited editors may change
+it with `PUT /plans/{id}/stops` `{stops, version}` (anyone else in the group: `403 not-plan-owner`). The
+creator can invite an editor before or after Save.
+
+- `version` is required (`400 validation-error` without it); a stale one is `409 edit-conflict`.
+- The validator runs **before** the change is accepted. Any violation: `422 plan-violates-constraints`
+  with `violations`, and the shared schedule stays as it was. A saved schedule is therefore never
+  replaced by one the validator rejects (H3).
+
+### Drafts I can open
+
+`GET /groups/{id}/drafts` (member) returns `{plans:[...]}`: the drafts of that group the caller created or
+was invited to edit. Other members' drafts are not listed.
+
+### Starting point and hours (v1.2)
+
+`POST /groups/{id}/proposals` also accepts `startPlaceId` (a place id) and `hours: {from, to}` (`HH:MM`,
+`from` before `to`). They are kept with the proposal. When the schedule is built, a stop outside the hours
+(`outside_trip_hours`) or a first stop that cannot be reached from the starting point in time
+(`start_too_far`) is sent back to the agent like any other violation. Anything unknown or malformed:
+`400 validation-error`.
+
+### An empty schedule
+
+Save refuses a plan with no stop: `422 plan-violates-constraints`, violation `code: "empty_plan"`.
 
 ## Who sees what (before Save)
 

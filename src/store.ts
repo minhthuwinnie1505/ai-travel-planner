@@ -34,6 +34,8 @@ export interface Proposal {
   creatorId: string;
   date: string;
   preferences: string[];
+  startPlaceId?: string;
+  hours?: { from: string; to: string };
   placeIds: string[];
   status: "awaiting_place_confirmation" | "confirming" | "confirmed";
   planId?: string;
@@ -79,7 +81,7 @@ export interface StopReport {
   planId: string;
   runId: string;
   placeId: string;
-  kind: "closed" | "wrong_price";
+  kind: "closed" | "wrong_price" | "too_far" | "not_a_fit";
   note?: string;
   userId: string;
   at: string;

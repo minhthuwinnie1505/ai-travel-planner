@@ -3,7 +3,7 @@ import type { AgentTask } from "./agent.js";
 import type { Forecast } from "./data.js";
 import { sanitizeInterest } from "./privacy.js";
 import { retimeStops, type Stop } from "./schedule.js";
-import { isOpenDuring, weekdayOf } from "./search.js";
+import { isOpenDuring, toMin, weekdayOf } from "./search.js";
 import { travelMinutes } from "./travel.js";
 import { memberIdOfRef, type ToolContext } from "./tools.js";
 import { validateSchedule, type Violation } from "./validator.js";
@@ -11,6 +11,9 @@ import { validateSchedule, type Violation } from "./validator.js";
 export interface AgentRequest {
   date: string; // "YYYY-MM-DD"
   preferences: string[];
+  /** Where the day starts, and its hours (web flow; docs/contract/plans.md). */
+  startPlaceId?: string;
+  hours?: { from: string; to: string };
 }
 
 export interface Confirmed {
@@ -148,6 +151,31 @@ const modelStopsSchema = z
 const describe = (e: z.ZodError) =>
   e.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
 
+/** The user's hours and starting point. Agent-time checks only: the five validator rules stay as they are. */
+function windowViolations(ctx: ToolContext, req: AgentRequest, stops: Stop[]): Violation[] {
+  const out: Violation[] = [];
+  const { hours, startPlaceId } = req;
+  if (hours && stops.some((s) => s.start < hours.from || s.end > hours.to)) {
+    out.push({
+      code: "outside_trip_hours",
+      message: `Every stop must be between ${hours.from} and ${hours.to}.`,
+    });
+  }
+  const start = ctx.places.find((p) => p.id === startPlaceId);
+  const firstStop = [...stops].sort((a, b) => a.start.localeCompare(b.start))[0];
+  const firstPlace = ctx.places.find((p) => p.id === firstStop?.placeId);
+  if (start && hours && firstStop && firstPlace && start.id !== firstPlace.id) {
+    const need = travelMinutes(start, firstPlace);
+    if (toMin(firstStop.start) - toMin(hours.from) < need) {
+      out.push({
+        code: "start_too_far",
+        message: `${firstPlace.name} is ${need} min from the starting point; start it later.`,
+      });
+    }
+  }
+  return out;
+}
+
 /** Step 2: the schedule, from the places the user confirmed. The validator and the pin/remove rules decide. */
 export function scheduleTask(
   ctx: ToolContext,
@@ -197,6 +225,10 @@ export function scheduleTask(
       `Confirmed places (use only these): ${kept.join(", ")}.\n` +
       `Pinned places (must be included): ${confirmed.pinned.join(", ") || "none"}.\n` +
       `Removed places (must not be included): ${confirmed.removed.join(", ") || "none"}.\n` +
+      (req.hours ? `Every stop must be between ${req.hours.from} and ${req.hours.to}.\n` : "") +
+      (req.startPlaceId
+        ? `The day starts at place ${req.startPlaceId}: leave travel time from it to the first stop.\n`
+        : "") +
       `Create a feasible schedule for this group and date.`,
 
     parse: (o) => {
@@ -251,6 +283,8 @@ export function scheduleTask(
           });
         }
       }
+
+      out.push(...windowViolations(ctx, req, stops));
 
       return [
         ...out,

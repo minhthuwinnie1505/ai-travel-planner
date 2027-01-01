@@ -55,11 +55,8 @@ description, images, mapUrl` and `credits` (OpenStreetMap, Wikimedia, Open-Meteo
 see `data/shared/README.md`): the client shows a category placeholder instead of an empty section.
 When present, each entry is `{ file, author, license, license_url, page }` straight from the shared
 dataset's `images[]` — `file` is the shared set's own relative path, not something this service
-serves; the client links out to `page` (the Wikimedia Commons page) and shows `author`/`license` as
-required credit, rather than hot-linking `file`, because the published set ships the metadata but not
-the image bytes themselves, and this deployment never fetches third-party images at request time (see
-`docs/contract/observability.md` and the CSP note in `docs/contract/security.md` if present — `img-src`
-stays `'self' data:'`).
+serves. (v1.2) The browser shows the photo straight from Wikimedia Commons, built from `page`, next to the
+`author`/`license` credit. The service itself never fetches third-party images.
 
-`mapUrl` is an OpenStreetMap link built from `lat`/`lng` (`https://www.openstreetmap.org/?mlat=...&mlon=...#map=18/.../...`),
-for the client to offer as an outbound "view on map" link — not an embedded map, for the same CSP reason.
+`mapUrl` is an OpenStreetMap link built from `lat`/`lng`. (v1.2) The page also embeds the OpenStreetMap map
+of that point; see the `Content-Security-Policy` in `ui.md`.

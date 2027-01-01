@@ -343,12 +343,12 @@ describe("second confirmation: review, edit, Save", () => {
     expect(api.store.plans.size).toBe(1);
   });
 
-  it("a saved plan cannot be edited any more", async () => {
+  it("editing a saved plan needs the version it was read at", async () => {
     const api = mkApi();
     const d = await draft(api);
     await save(api, d.plan.id);
     const r = await api.as("linh").put(`/plans/${d.plan.id}/stops`, { stops: GOOD });
-    expect(r.status).toBe(409);
-    expect(r.body.type).toBe(`${BASE}plan-already-saved`);
+    expect(r.status).toBe(400);
+    expect(r.body.type).toBe(`${BASE}validation-error`);
   });
 });
