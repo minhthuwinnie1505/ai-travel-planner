@@ -21,6 +21,7 @@ import {
   createProposalHandler,
   getPlanHandler,
   getProposalHandler,
+  groupDraftsHandler,
   groupPlansHandler,
   putStopsHandler,
 } from "./plans.js";
@@ -128,7 +129,7 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.use((_req, res, next) => {
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https://commons.wikimedia.org https://upload.wikimedia.org; frame-src https://www.openstreetmap.org; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     );
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
@@ -230,6 +231,7 @@ export function createApp(store: Store, overrides: Partial<Deps> = {}) {
   app.post("/groups/:id/proposals", wrap(createProposalHandler(store, deps, userOf)));
   app.post("/groups/:id/plans/manual", wrap(createManualPlanHandler(store, deps, userOf)));
   app.get("/groups/:id/plans", wrap(groupPlansHandler(store, deps, userOf)));
+  app.get("/groups/:id/drafts", wrap(groupDraftsHandler(store, deps, userOf)));
   app.get("/proposals/:id", wrap(getProposalHandler(store, deps, userOf)));
   app.post("/proposals/:id/confirm", wrap(confirmProposalHandler(store, deps, userOf)));
   app.get("/plans/:id", wrap(getPlanHandler(store, deps, userOf)));

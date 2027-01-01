@@ -10,10 +10,10 @@ type UserOf = (req: Request) => string;
 const bad = (detail: string) =>
   new ProblemError(400, "validation-error", "Request validation failed", detail);
 
-const KINDS = ["closed", "wrong_price"] as const;
+const KINDS = ["closed", "wrong_price", "too_far", "not_a_fit"] as const;
 
 /**
- * POST /plans/:id/reports: report a stop as closed or wrongly priced (PA5 scope item 8).
+ * POST /plans/:id/reports: report a stop (closed, wrong price, too far, not a fit) (PA5 scope item 8).
  * Filed against whichever plan the caller can already see; logged under that run's id so it
  * shows up next to the rest of that run's log lines (docs/contract/observability.md).
  */

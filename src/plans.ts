@@ -23,7 +23,12 @@ const planNotFound = (id: string) =>
   new ProblemError(404, "plan-not-found", "Plan not found", `No plan ${id}.`);
 
 /** The backend validator run, under the id of the run that made the plan. */
-export function logValidator(deps: Deps, plan: Plan, stage: "draft" | "save", found: Violation[]) {
+export function logValidator(
+  deps: Deps,
+  plan: Plan,
+  stage: "draft" | "save" | "edit",
+  found: Violation[],
+) {
   logEvent(deps.log, plan.runId ?? plan.id, "validator.run", {
     stage,
     planId: plan.id,
@@ -173,6 +178,28 @@ function parseRequest(body: unknown): AgentRequest {
   return { date, preferences: prefs as string[] };
 }
 
+/** Optional starting point and hours of the day (docs/contract/plans.md, v1.2). */
+function parseWindow(deps: Deps, body: unknown): Pick<AgentRequest, "startPlaceId" | "hours"> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const out: Pick<AgentRequest, "startPlaceId" | "hours"> = {};
+  if (b.startPlaceId !== undefined) {
+    const id = b.startPlaceId;
+    if (typeof id !== "string" || !deps.dataset.places.some((p) => p.id === id))
+      throw bad("'startPlaceId' must be an existing place.");
+    out.startPlaceId = id;
+  }
+  if (b.hours !== undefined) {
+    const h = (b.hours ?? {}) as Record<string, unknown>;
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const { from, to } = h;
+    if (typeof from !== "string" || typeof to !== "string" || !time.test(from) || !time.test(to))
+      throw bad("'hours' must be {from, to} as HH:MM.");
+    if (from >= to) throw bad("'hours.from' must be before 'hours.to'.");
+    out.hours = { from, to };
+  }
+  return out;
+}
+
 function proposalView(deps: Deps, p: Proposal) {
   const places = p.placeIds
     .map((id) => deps.dataset.places.find((x) => x.id === id))
@@ -259,7 +286,7 @@ export function createProposalHandler(store: Store, deps: Deps, userOf: UserOf) 
   return async (req: Request, res: Response): Promise<void> => {
     const userId = userOf(req);
     const group = memberGroup(store, String(req.params.id), userId);
-    const request = parseRequest(req.body);
+    const request = { ...parseRequest(req.body), ...parseWindow(deps, req.body) };
     const ctx = buildToolContext(store, deps, group, userId, request.date);
     const { result, runId } = await runModel(
       store,
@@ -274,6 +301,8 @@ export function createProposalHandler(store: Store, deps: Deps, userOf: UserOf) 
       creatorId: userId,
       date: request.date,
       preferences: request.preferences,
+      startPlaceId: request.startPlaceId,
+      hours: request.hours,
       placeIds: result.draft ?? [],
       status: "awaiting_place_confirmation",
       warning: result.warning,
@@ -329,7 +358,12 @@ export function confirmProposalHandler(store: Store, deps: Deps, userOf: UserOf)
       throw bad("At least one place must stay.");
 
     const group = memberGroup(store, proposal.groupId, userId);
-    const request: AgentRequest = { date: proposal.date, preferences: proposal.preferences };
+    const request: AgentRequest = {
+      date: proposal.date,
+      preferences: proposal.preferences,
+      startPlaceId: proposal.startPlaceId,
+      hours: proposal.hours,
+    };
     const ctx = buildToolContext(store, deps, group, userId, proposal.date);
     const confirmed = { shortlist: proposal.placeIds, pinned, removed };
     const task = scheduleTask(ctx, request, confirmed, await forecastOf(deps));
@@ -399,7 +433,21 @@ export function getPlanHandler(store: Store, deps: Deps, userOf: UserOf) {
   };
 }
 
-/** PUT /plans/:id/stops: the owner changes the draft. The answer carries a preview of the violations. */
+const editConflict = async (store: Store, deps: Deps, plan: Plan, seen: unknown) =>
+  new ProblemError(
+    409,
+    "edit-conflict",
+    "Someone else saved a change first",
+    `You were editing version ${String(seen)}, but version ${plan.version ?? 1} is now current. ` +
+      "Reload it, redo your change on top, and try again.",
+    { current: await planView(store, deps, plan) },
+  );
+
+/**
+ * PUT /plans/:id/stops, for the owner or an invited editor. On a draft the answer previews the
+ * violations. On a saved schedule the validator runs before the change is accepted, so what the group
+ * sees is never a schedule it rejects.
+ */
 export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
   return async (req: Request, res: Response): Promise<void> => {
     const userId = userOf(req);
@@ -413,35 +461,55 @@ export function putStopsHandler(store: Store, deps: Deps, userOf: UserOf) {
         "Only the member who created this plan can edit it.",
       );
     }
-    if (plan.status === "saved") {
-      throw new ProblemError(
-        409,
-        "plan-already-saved",
-        "Plan already saved",
-        "A saved plan cannot be edited.",
-      );
-    }
     const body = (req.body as Record<string, unknown> | undefined) ?? {};
     // Two people editing at once (PA5 scope item 7): a stale `version` is a conflict, never a
-    // silent overwrite. A caller that never sends `version` (an older client) keeps the old,
-    // last-write-wins behaviour, so this is additive.
+    // silent overwrite. A draft edit without `version` keeps last-write-wins (older clients).
     const seenVersion = body.version;
     const currentVersion = plan.version ?? 1;
+    if (plan.status === "saved" && seenVersion === undefined) {
+      throw bad("'version' is required to change a saved schedule.");
+    }
     if (seenVersion !== undefined && seenVersion !== currentVersion) {
-      throw new ProblemError(
-        409,
-        "edit-conflict",
-        "Someone else saved a change first",
-        `You were editing version ${String(seenVersion)}, but version ${currentVersion} is now current. ` +
-          "Reload it, redo your change on top, and try again.",
-        { current: await planView(store, deps, plan) },
-      );
+      throw await editConflict(store, deps, plan, seenVersion);
     }
     const parsed = parseStops(body.stops);
     if (!parsed.ok) throw bad(`invalid_schedule: ${parsed.error}`);
-    plan.stops = parsed.stops satisfies Stop[];
+    const stops = parsed.stops satisfies Stop[];
+    if (plan.status === "saved") {
+      const violations = validateSchedule(stops, await validationContext(store, deps, plan));
+      logValidator(deps, plan, "edit", violations);
+      // Reading the forecast takes a moment: someone else may have saved meanwhile.
+      if ((plan.version ?? 1) !== currentVersion) {
+        throw await editConflict(store, deps, plan, currentVersion);
+      }
+      if (violations.length > 0) {
+        throw new ProblemError(
+          422,
+          "plan-violates-constraints",
+          "Plan violates constraints",
+          "The validator rejected this change; the shared schedule is unchanged.",
+          { violations },
+        );
+      }
+    }
+    plan.stops = stops;
     plan.version = currentVersion + 1;
     res.json(await planView(store, deps, plan));
+  };
+}
+
+/** GET /groups/:id/drafts: the drafts of this group the caller created or may edit. */
+export function groupDraftsHandler(store: Store, deps: Deps, userOf: UserOf) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const userId = userOf(req);
+    const group = memberGroup(store, String(req.params.id), userId);
+    const drafts = [...store.plans.values()].filter(
+      (p) =>
+        p.groupId === group.id &&
+        p.status === "draft" &&
+        (p.ownerId === userId || (p.editorIds ?? []).includes(userId)),
+    );
+    res.json({ plans: await Promise.all(drafts.map((p) => planView(store, deps, p))) });
   };
 }
 
