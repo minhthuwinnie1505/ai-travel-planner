@@ -22,6 +22,9 @@ describe("the page", () => {
 
   it("loads its script and style from itself, with no inline script and no inline handler", async () => {
     const html = (await request(mkApi().app).get("/")).text;
+    expect(html).toContain('<html lang="vi"');
+    expect(html).toContain('rel="icon"');
+    expect(html).toContain("data:image/svg+xml");
     expect(html).toContain('<script src="/app.js"');
     expect(html).toContain('href="/style.css"');
     expect(html).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>/);
@@ -83,6 +86,21 @@ describe("no secret reaches the browser (criterion 2)", () => {
     expect(css).toContain(".place-picker");
     expect(css).toContain(".place-suggestions");
   });
+
+  it("includes core accessibility, contrast, media fallback and reorder safeguards", () => {
+    const js = files().find((f) => f.name === "app.js")!.text;
+    const css = files().find((f) => f.name === "style.css")!.text;
+    expect(css).toContain("--on-accent");
+    expect(css).toContain("color-scheme");
+    expect(css).toContain(":focus-visible");
+    expect(css).toContain(".plain-list");
+    expect(css).toContain("label > .place-picker");
+    expect(css).toContain("textarea");
+    expect(js).not.toMatch(/root\.append\([^)]*visitMap\(visits\)/);
+    expect(js).toContain("Đưa điểm dừng lên trên");
+    expect(js).toContain("Đưa điểm dừng xuống dưới");
+    expect(js).toContain("onerror");
+  });
 });
 
 describe("headers on every response", () => {
@@ -93,6 +111,9 @@ describe("headers on every response", () => {
       const csp = res.headers["content-security-policy"] ?? "";
       expect(csp, path).toContain("default-src 'none'");
       expect(csp, path).toContain("script-src 'self'");
+      expect(csp, path).toContain("https://commons.wikimedia.org");
+      expect(csp, path).toContain("https://upload.wikimedia.org");
+      expect(csp, path).toContain("https://thumb.wikimedia.org");
       expect(csp, path).toContain("frame-ancestors 'none'");
       expect(res.headers["x-content-type-options"], path).toBe("nosniff");
       expect(res.headers["referrer-policy"], path).toBe("no-referrer");

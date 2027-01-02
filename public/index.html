@@ -1,26 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AI Travel Planner</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b6e4f'/%3E%3Cpath d='M16 6a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z' fill='%23fff'/%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <header>
       <h1>AI Travel Planner</h1>
-      <nav id="nav" aria-label="Sections"></nav>
+      <nav id="nav" aria-label="Điều hướng chính"></nav>
       <div id="who"></div>
     </header>
-    <div id="status" role="alert" aria-live="polite"></div>
+    <div id="status" role="status" aria-live="polite"></div>
     <main id="main"></main>
     <footer>
       <p>
-        Place data &copy;
-        <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a>
-        contributors. Photos from
-        <a href="https://commons.wikimedia.org" rel="noopener">Wikimedia</a> Commons. Weather by
-        <a href="https://open-meteo.com" rel="noopener">Open-Meteo</a>.
+        Dữ liệu địa điểm &copy; cộng đồng
+        <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a>. Hình ảnh
+        từ <a href="https://commons.wikimedia.org" rel="noopener">Wikimedia</a> Commons. Thời tiết
+        từ <a href="https://open-meteo.com" rel="noopener">Open-Meteo</a>.
       </p>
     </footer>
     <script src="/app.js" type="module"></script>

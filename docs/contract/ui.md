@@ -25,7 +25,7 @@ calls the endpoints of the other contracts.
 
 - Signing in survives a page reload (`sessionStorage`, one tab per account).
 - The plan screen lists the drafts the caller can open; every saved schedule has an edit button.
-- Stops can be reordered by drag and drop; the time slots stay where they are.
+- Stops can be reordered by drag and drop or up/down buttons (`↑`/`↓`); the time slots stay where they are.
 - A place page shows its licensed Wikimedia photos with credit and an OpenStreetMap map. The visits
   screen draws the visited places by their coordinates.
 
@@ -36,7 +36,7 @@ calls the endpoints of the other contracts.
 - Data is written into the page with `textContent`, never `innerHTML`, so a place name or an interest
   cannot run script.
 - Every response carries `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self';
-connect-src 'self'; img-src 'self' data: https://commons.wikimedia.org https://upload.wikimedia.org; frame-src https://www.openstreetmap.org; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+connect-src 'self'; img-src 'self' data: https://commons.wikimedia.org https://upload.wikimedia.org https://thumb.wikimedia.org; frame-src https://www.openstreetmap.org; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The page has no inline script or
   inline event handler.
 - Only the three files of `public/` are served. Source code, `.env` and `data/` are not.
