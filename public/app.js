@@ -9,7 +9,48 @@ const state = {
   groupId: null,
   proposal: null,
   draft: null,
+  aiJob: null,
 };
+
+const THEME_KEY = "atp.theme";
+let aiJobSeq = 0;
+
+function currentTheme() {
+  const attr = document.documentElement.dataset.theme;
+  if (attr === "dark" || attr === "light") return attr;
+  return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function initTheme() {
+  try {
+    const saved = globalThis.localStorage?.getItem(THEME_KEY);
+    if (saved === "dark" || saved === "light") {
+      document.documentElement.dataset.theme = saved;
+    }
+  } catch {
+    // storage can be blocked
+  }
+}
+
+function toggleTheme() {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try {
+    globalThis.localStorage?.setItem(THEME_KEY, next);
+  } catch {
+    // storage can be blocked
+  }
+  renderHeader();
+}
+
+initTheme();
+
+globalThis.addEventListener?.("beforeunload", (e) => {
+  if (state.draft?.dirty) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 
 const details = new Map();
 
@@ -110,7 +151,7 @@ const field = (label, input) => h("label", {}, label, input);
 
 let toastTimer = null;
 
-function say(message, ok = false) {
+function say(message, ok = false, action = null) {
   const el = $("#status");
   if (toastTimer !== null) {
     globalThis.clearTimeout(toastTimer);
@@ -122,23 +163,41 @@ function say(message, ok = false) {
     el.replaceChildren();
     return;
   }
-  const close = h(
-    "button",
-    {
-      type: "button",
-      class: "toast-close",
-      "aria-label": "Đóng thông báo",
-      onclick: () => say(""),
-    },
-    "×",
+  const kids = [h("span", {}, message)];
+  if (action?.label && typeof action.onClick === "function") {
+    kids.push(
+      h(
+        "button",
+        {
+          type: "button",
+          class: "toast-action",
+          onclick: () => {
+            action.onClick();
+          },
+        },
+        action.label,
+      ),
+    );
+  }
+  kids.push(
+    h(
+      "button",
+      {
+        type: "button",
+        class: "toast-close",
+        "aria-label": "Đóng thông báo",
+        onclick: () => say(""),
+      },
+      "×",
+    ),
   );
-  el.replaceChildren(h("span", {}, message), close);
+  el.replaceChildren(...kids);
   if (ok) {
-    toastTimer = globalThis.setTimeout(() => say(""), 5000);
+    toastTimer = globalThis.setTimeout(() => say(""), action ? 6000 : 5000);
   }
 }
 
-async function api(method, path, body, extraHeaders = {}) {
+async function api(method, path, body, extraHeaders = {}, options = {}) {
   const headers = { ...extraHeaders };
 
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -148,6 +207,7 @@ async function api(method, path, body, extraHeaders = {}) {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: options.signal,
   });
 
   const data = await res.json().catch(() => ({}));
@@ -411,10 +471,21 @@ function renderHeader() {
   );
 
   const who = $("#who");
+  const themeBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "theme-toggle",
+      "aria-label": "Chuyển chế độ giao diện sáng/tối",
+      onclick: toggleTheme,
+    },
+    currentTheme() === "dark" ? "Chế độ sáng" : "Chế độ tối",
+  );
 
   if (state.userId) {
     who.replaceChildren(
-      `Đang đăng nhập: ${state.userId} `,
+      themeBtn,
+      ` Đang đăng nhập: ${state.userId} `,
       h(
         "button",
         {
@@ -471,6 +542,7 @@ function renderHeader() {
         field("Tên đăng nhập", user),
         field("Mật khẩu", pass),
         h("button", { class: "primary" }, "Đăng nhập"),
+        themeBtn,
       ),
     );
   }
@@ -1132,7 +1204,30 @@ const violationsBox = (list) =>
       )
     : null;
 
-function spendingTable(sp) {
+function budgetBar(spent, cap) {
+  if (cap === null || cap === undefined || cap <= 0) return null;
+  const pct = Math.round((spent / cap) * 100);
+  const width = Math.min(Math.max(pct, 0), 100);
+  const tone = pct > 100 ? "over" : pct >= 85 ? "warn" : "";
+  return h(
+    "div",
+    {},
+    h("span", { class: "budget-meta" }, `${pct}% hạn mức (${fmt(cap)})`),
+    h(
+      "div",
+      {
+        class: "budget-bar",
+        role: "progressbar",
+        "aria-valuenow": pct,
+        "aria-valuemin": 0,
+        "aria-valuemax": 100,
+      },
+      h("div", { class: tone ? `budget-fill ${tone}` : "budget-fill", style: `width: ${width}%` }),
+    ),
+  );
+}
+
+function spendingTable(sp, group = null) {
   if (!sp) {
     return h(
       "p",
@@ -1141,16 +1236,120 @@ function spendingTable(sp) {
     );
   }
 
+  const capOf = new Map((group?.members ?? []).map((m) => [m.userId, m.cap]));
+
   return h(
     "table",
     {},
 
     h("tr", {}, h("th", {}, "Thành viên"), h("th", {}, "Chi tiêu")),
 
-    Object.entries(sp.perMember).map(([m, v]) => h("tr", {}, h("td", {}, m), h("td", {}, fmt(v)))),
+    Object.entries(sp.perMember).map(([m, v]) =>
+      h("tr", {}, h("td", {}, m), h("td", {}, fmt(v), budgetBar(v, capOf.get(m)))),
+    ),
 
-    h("tr", {}, h("th", {}, "Tổng chi tiêu nhóm"), h("th", {}, fmt(sp.total))),
+    h(
+      "tr",
+      {},
+      h("th", {}, "Tổng chi tiêu nhóm"),
+      h("th", {}, fmt(sp.total), budgetBar(sp.total, group?.total)),
+    ),
   );
+}
+
+function formatItineraryText(plan) {
+  const lines = [`Lịch trình ngày ${plan.date} (nhóm)`];
+  plan.stops.forEach((s, idx) => {
+    const place = details.get(s.placeId);
+    const label = place
+      ? `${place.name}${place.district ? ` (${place.district})` : ""}`
+      : s.placeId;
+    lines.push(`${idx + 1}. ${s.start}–${s.end} ${label}`);
+    for (const it of s.items ?? []) {
+      const item = place?.menu?.find((m) => m.id === it.itemId);
+      lines.push(`   - ${item?.name ?? it.itemId} ×${it.qty} (${it.memberId})`);
+    }
+  });
+  if (plan.spending) {
+    lines.push("");
+    for (const [m, v] of Object.entries(plan.spending.perMember)) {
+      lines.push(`- ${m}: ${fmt(v)}`);
+    }
+    lines.push(`Tổng nhóm: ${fmt(plan.spending.total)}`);
+  }
+  return lines.join("\n");
+}
+
+function formatElapsed(sec) {
+  const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+  const ss = String(sec % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+function aiProgressCard() {
+  const job = state.aiJob;
+  if (!job) return null;
+  const stageText =
+    job.elapsed >= 25 ? job.stages[2] : job.elapsed >= 8 ? job.stages[1] : job.stages[0];
+  return h(
+    "div",
+    { class: "card ai-progress", role: "status", "aria-live": "polite" },
+    h(
+      "div",
+      { class: "row" },
+      h("strong", {}, `${stageText} (${formatElapsed(job.elapsed)})`),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: () => job.controller.abort(),
+        },
+        "Hủy yêu cầu",
+      ),
+    ),
+    h("div", { class: "ai-bar", "aria-hidden": "true" }, h("div", { class: "ai-bar-fill" })),
+  );
+}
+
+async function runAiJob(stages, fn) {
+  if (state.aiJob) return;
+  const controller = new globalThis.AbortController();
+  const jobId = ++aiJobSeq;
+  const startedTab = state.tab;
+  const job = { controller, elapsed: 0, stages, jobId };
+  state.aiJob = job;
+  const timer = globalThis.setInterval(() => {
+    if (state.aiJob?.jobId !== jobId) return;
+    job.elapsed += 1;
+    const node = document.querySelector(".ai-progress strong");
+    if (node) {
+      const stageText = job.elapsed >= 25 ? stages[2] : job.elapsed >= 8 ? stages[1] : stages[0];
+      node.textContent = `${stageText} (${formatElapsed(job.elapsed)})`;
+    }
+  }, 1000);
+  render();
+  try {
+    await fn(controller.signal);
+    if (state.tab !== startedTab) {
+      say("AI đã tạo xong — mở tab Lập kế hoạch để xem.", true);
+    } else {
+      say("");
+    }
+  } catch (e) {
+    if (e?.name === "AbortError" || controller.signal.aborted) {
+      say("Đã hủy yêu cầu AI.", true);
+    } else {
+      say(e.message);
+    }
+  } finally {
+    globalThis.clearInterval(timer);
+    if (state.aiJob?.jobId === jobId) {
+      state.aiJob = null;
+      if (state.tab === startedTab) {
+        render();
+      }
+    }
+  }
 }
 
 async function viewPlan(root) {
@@ -1179,7 +1378,11 @@ async function viewPlan(root) {
     size: 30,
   });
 
-  const ask = h("button", { class: "primary" }, "Yêu cầu AI lập kế hoạch");
+  const ask = h(
+    "button",
+    { class: "primary", disabled: Boolean(state.aiJob) },
+    "Yêu cầu AI lập kế hoạch",
+  );
   const from = h("input", { id: "p-from", type: "time", value: "08:00" });
   const to = h("input", { id: "p-to", type: "time", value: "21:00" });
   const startPicker = placePicker({ id: "p-start", placeholder: "Không bắt buộc" });
@@ -1189,38 +1392,36 @@ async function viewPlan(root) {
       "form",
       {
         class: "card row",
-        onsubmit: act(async () => {
-          ask.disabled = true;
-
-          say("AI đang xử lý yêu cầu (có thể mất tối đa 90 giây)…", true);
-
-          try {
-            const preferences = prefs.value
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean);
-
-            const p = await api("POST", `/groups/${state.groupId}/proposals`, {
-              date: date.value,
-              preferences,
-              hours: { from: from.value, to: to.value },
-              startPlaceId: startPicker.resolveId() || undefined,
-            });
-
-            state.proposal = {
-              ...p,
-              marks: {},
-            };
-
-            state.draft = null;
-
-            say("");
-          } finally {
-            ask.disabled = false;
-          }
-
-          render();
-        }),
+        onsubmit: (e) => {
+          e.preventDefault();
+          const preferences = prefs.value
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          runAiJob(
+            [
+              "Đang lọc địa điểm theo sở thích và ngân sách…",
+              "Đang kiểm tra giờ mở cửa và thời tiết…",
+              "AI vẫn đang hoàn tất danh sách đề xuất…",
+            ],
+            async (signal) => {
+              const p = await api(
+                "POST",
+                `/groups/${state.groupId}/proposals`,
+                {
+                  date: date.value,
+                  preferences,
+                  hours: { from: from.value, to: to.value },
+                  startPlaceId: startPicker.resolveId() || undefined,
+                },
+                {},
+                { signal },
+              );
+              state.proposal = { ...p, marks: {} };
+              state.draft = null;
+            },
+          );
+        },
       },
 
       field("Ngày", date),
@@ -1243,9 +1444,12 @@ async function viewPlan(root) {
 
             state.draft = {
               plan,
+              group: g,
               stops: structuredClone(plan.stops),
               members: g.memberIds,
               key: crypto.randomUUID(),
+              dirty: false,
+              conflictDraft: null,
             };
 
             state.proposal = null;
@@ -1258,6 +1462,9 @@ async function viewPlan(root) {
       ),
     ),
   );
+
+  const prog = aiProgressCard();
+  if (prog) root.append(prog);
 
   await draftList(root);
 
@@ -1341,29 +1548,38 @@ function renderProposal(root) {
         {
           class: "primary",
           type: "button",
-          onclick: act(async () => {
+          disabled: Boolean(state.aiJob),
+          onclick: () => {
             const pinned = Object.keys(p.marks).filter((id) => p.marks[id] === "pin");
-
             const removed = Object.keys(p.marks).filter((id) => p.marks[id] === "remove");
-
-            say("AI đang xây dựng lịch trình (có thể mất tối đa 90 giây)…", true);
-
-            const plan = await api("POST", `/proposals/${p.id}/confirm`, { pinned, removed });
-
-            const g = await api("GET", `/groups/${state.groupId}`);
-
-            state.draft = {
-              plan,
-              stops: structuredClone(plan.stops),
-              members: g.memberIds,
-              key: crypto.randomUUID(),
-            };
-
-            state.proposal = null;
-
-            say("");
-            render();
-          }),
+            runAiJob(
+              [
+                "AI đang xếp thứ tự và khung giờ…",
+                "Đang đối chiếu giờ mở cửa và chi phí nhóm…",
+                "AI vẫn đang hoàn tất lịch trình chi tiết…",
+              ],
+              async (signal) => {
+                const plan = await api(
+                  "POST",
+                  `/proposals/${p.id}/confirm`,
+                  { pinned, removed },
+                  {},
+                  { signal },
+                );
+                const g = await api("GET", `/groups/${state.groupId}`);
+                state.draft = {
+                  plan,
+                  group: g,
+                  stops: structuredClone(plan.stops),
+                  members: g.memberIds,
+                  key: crypto.randomUUID(),
+                  dirty: false,
+                  conflictDraft: null,
+                };
+                state.proposal = null;
+              },
+            );
+          },
         },
 
         "Xác nhận địa điểm",
@@ -1379,9 +1595,12 @@ async function openPlan(planId) {
   state.groupId = plan.groupId;
   state.draft = {
     plan,
+    group: g,
     stops: structuredClone(plan.stops),
     members: g.memberIds,
     key: crypto.randomUUID(),
+    dirty: false,
+    conflictDraft: null,
   };
   state.proposal = null;
   say("");
@@ -1423,14 +1642,16 @@ async function renderDraft(root) {
         version: d.plan.version,
       });
       d.stops = structuredClone(d.plan.stops);
+      d.dirty = false;
+      d.conflictDraft = null;
     } catch (e) {
       if (e.status === 409 && e.problem?.current) {
-        // Someone else saved a change first: take their version, never silently overwrite it.
+        // Preserve local edits instead of silently wiping them so the user can recover or discard.
+        d.conflictDraft = structuredClone(d.stops);
         d.plan = e.problem.current;
         d.stops = structuredClone(d.plan.stops);
-        say(
-          "Người khác vừa lưu một thay đổi. Bản mới nhất đã được tải lại — sửa lại thao tác của bạn trên đó.",
-        );
+        d.dirty = false;
+        say("Người khác vừa lưu trước. Thay đổi của bạn được giữ tạm bên dưới.");
         render();
         return false;
       }
@@ -1452,6 +1673,7 @@ async function renderDraft(root) {
     const [moved] = d.stops.splice(fromIndex, 1);
     d.stops.splice(toIndex, 0, moved);
     d.stops.forEach((s, i) => Object.assign(s, slots[i]));
+    d.dirty = true;
     render();
   };
 
@@ -1465,6 +1687,7 @@ async function renderDraft(root) {
       "aria-label": "Giờ bắt đầu",
       onchange: (e) => {
         s.start = e.target.value;
+        d.dirty = true;
       },
     });
 
@@ -1474,6 +1697,7 @@ async function renderDraft(root) {
       "aria-label": "Giờ kết thúc",
       onchange: (e) => {
         s.end = e.target.value;
+        d.dirty = true;
       },
     });
 
@@ -1555,8 +1779,20 @@ async function renderDraft(root) {
           {
             type: "button",
             onclick: () => {
+              const prev = structuredClone(d.stops);
               d.stops.splice(i, 1);
+              d.dirty = true;
               render();
+              say("Đã xóa điểm dừng.", true, {
+                label: "Hoàn tác",
+                onClick: () => {
+                  if (!state.draft) return;
+                  state.draft.stops = prev;
+                  state.draft.dirty = true;
+                  say("Đã khôi phục điểm dừng.", true);
+                  render();
+                },
+              });
             },
           },
           "Xóa điểm dừng",
@@ -1590,6 +1826,7 @@ async function renderDraft(root) {
                     "aria-label": "Số lượng",
                     onchange: (e) => {
                       it.qty = Number(e.target.value);
+                      d.dirty = true;
                     },
                   }),
                 ),
@@ -1602,8 +1839,20 @@ async function renderDraft(root) {
                     {
                       type: "button",
                       onclick: () => {
+                        const prev = structuredClone(d.stops);
                         s.items.splice(j, 1);
+                        d.dirty = true;
                         render();
+                        say("Đã xóa món / dịch vụ.", true, {
+                          label: "Hoàn tác",
+                          onClick: () => {
+                            if (!state.draft) return;
+                            state.draft.stops = prev;
+                            state.draft.dirty = true;
+                            say("Đã khôi phục món / dịch vụ.", true);
+                            render();
+                          },
+                        });
                       },
                     },
                     "Xóa",
@@ -1632,6 +1881,7 @@ async function renderDraft(root) {
                     memberId: memSel.value,
                     qty: 1,
                   });
+                  d.dirty = true;
 
                   render();
                 },
@@ -1651,6 +1901,7 @@ async function renderDraft(root) {
 
     const { start, end } = nextStopSlot(d.stops);
     d.stops.push({ placeId, start, end, items: [] });
+    d.dirty = true;
 
     render();
   });
@@ -1678,6 +1929,48 @@ async function renderDraft(root) {
       ),
 
       warningBox(d.plan.warning),
+
+      d.conflictDraft
+        ? h(
+            "div",
+            { class: "conflict-banner", role: "alert" },
+            h(
+              "strong",
+              {},
+              `Phát hiện xung đột phiên bản: bản của bạn có ${d.conflictDraft.length} điểm dừng, bản mới nhất trên máy chủ có ${d.stops.length} điểm dừng (version ${d.plan.version}).`,
+            ),
+            h(
+              "div",
+              { class: "row" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  onclick: () => {
+                    d.stops = structuredClone(d.conflictDraft);
+                    d.conflictDraft = null;
+                    d.dirty = true;
+                    say("Đã áp dụng lại thay đổi của bạn lên phiên bản mới nhất.", true);
+                    render();
+                  },
+                },
+                "Áp dụng lại thay đổi của tôi lên bản mới",
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  onclick: () => {
+                    d.conflictDraft = null;
+                    say("Đã giữ nguyên bản mới nhất.", true);
+                    render();
+                  },
+                },
+                "Giữ bản mới nhất",
+              ),
+            ),
+          )
+        : null,
 
       violationsBox(d.plan.violations),
 
@@ -1745,7 +2038,15 @@ async function renderDraft(root) {
 
       h("h3", {}, "Chi tiêu của từng thành viên"),
 
-      spendingTable(d.plan.spending),
+      d.dirty
+        ? h(
+            "p",
+            { class: "warn" },
+            "Có thay đổi chưa đồng bộ — nhấn “Tính toán lại” (hoặc Lưu) để cập nhật chi phí và kiểm tra quy tắc.",
+          )
+        : null,
+
+      spendingTable(d.plan.spending, d.group),
 
       h(
         "div",
@@ -1829,7 +2130,10 @@ async function renderDraft(root) {
 }
 
 async function renderSaved(root) {
-  const { plans } = await api("GET", `/groups/${state.groupId}/plans`);
+  const [{ plans }, group] = await Promise.all([
+    api("GET", `/groups/${state.groupId}/plans`),
+    api("GET", `/groups/${state.groupId}`).catch(() => null),
+  ]);
 
   root.append(h("h2", {}, "Các lịch trình đã lưu của nhóm"));
 
@@ -1860,11 +2164,39 @@ async function renderSaved(root) {
           ),
         ),
 
-        spendingTable(p.spending),
+        spendingTable(p.spending, group),
 
-        p.ownerId === state.userId || p.editorIds.includes(state.userId)
-          ? h("button", { type: "button", onclick: act(() => openPlan(p.id)) }, "Sửa")
-          : null,
+        h(
+          "div",
+          { class: "row" },
+          p.ownerId === state.userId || p.editorIds.includes(state.userId)
+            ? h("button", { type: "button", onclick: act(() => openPlan(p.id)) }, "Sửa")
+            : null,
+          h(
+            "button",
+            {
+              type: "button",
+              onclick: async () => {
+                const text = formatItineraryText(p);
+                try {
+                  await globalThis.navigator?.clipboard?.writeText(text);
+                  say("Đã sao chép lịch trình để gửi Zalo/Messenger.", true);
+                } catch {
+                  say("Không tự sao chép được — hãy thử in PDF.", false);
+                }
+              },
+            },
+            "Sao chép lịch trình",
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              onclick: () => globalThis.print?.(),
+            },
+            "In / Lưu PDF",
+          ),
+        ),
         reportList(p.id),
       ),
     );
@@ -1884,25 +2216,32 @@ function reportControl(planId, placeId) {
     { "aria-label": "Loại báo cáo" },
     Object.entries(REPORT_KINDS).map(([value, label]) => h("option", { value }, label)),
   );
-  return h(
-    "span",
-    { class: "row" },
-    kind,
+  const detailsEl = h(
+    "details",
+    { class: "report-toggle" },
+    h("summary", {}, "Báo lỗi"),
     h(
-      "button",
-      {
-        type: "button",
-        onclick: act(async () => {
-          await api("POST", `/plans/${encodeURIComponent(planId)}/reports`, {
-            placeId,
-            kind: kind.value,
-          });
-          say("Đã gửi báo cáo.", true);
-        }),
-      },
-      "Báo lỗi",
+      "div",
+      { class: "row" },
+      kind,
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: act(async () => {
+            await api("POST", `/plans/${encodeURIComponent(planId)}/reports`, {
+              placeId,
+              kind: kind.value,
+            });
+            detailsEl.open = false;
+            say("Đã gửi báo cáo.", true);
+          }),
+        },
+        "Gửi báo lỗi",
+      ),
     ),
   );
+  return detailsEl;
 }
 
 // Danh sách báo cáo của lịch trình này, kèm mã lượt chạy để tìm trong log.

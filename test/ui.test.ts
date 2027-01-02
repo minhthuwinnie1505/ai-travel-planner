@@ -101,6 +101,25 @@ describe("no secret reaches the browser (criterion 2)", () => {
     expect(js).toContain("Đưa điểm dừng xuống dưới");
     expect(js).toContain("onerror");
   });
+
+  it("includes Mức B non-functional UX features (theme, budget bars, AI progress, undo, print, 409 recovery)", () => {
+    const js = files().find((f) => f.name === "app.js")!.text;
+    const css = files().find((f) => f.name === "style.css")!.text;
+    expect(css).toContain('[data-theme="light"]');
+    expect(css).toContain('[data-theme="dark"]');
+    expect(css).toContain(".budget-bar");
+    expect(css).toContain(".budget-fill");
+    expect(css).toContain(".ai-progress");
+    expect(css).toContain("@media print");
+    expect(css).toContain(".conflict-banner");
+    expect(js).toContain("function initTheme(");
+    expect(js).toContain("function toggleTheme(");
+    expect(js).toContain("AbortController");
+    expect(js).toContain("function formatItineraryText(");
+    expect(js).toContain("beforeunload");
+    expect(js).toContain("Hoàn tác");
+    expect(js).toContain("conflictDraft");
+  });
 });
 
 describe("headers on every response", () => {
