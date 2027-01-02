@@ -108,10 +108,34 @@ function h(tag, props = {}, ...kids) {
 
 const field = (label, input) => h("label", {}, label, input);
 
+let toastTimer = null;
+
 function say(message, ok = false) {
   const el = $("#status");
-  el.textContent = message;
+  if (toastTimer !== null) {
+    globalThis.clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  el.setAttribute("role", ok ? "status" : "alert");
   el.className = ok ? "ok" : "";
+  if (!message) {
+    el.replaceChildren();
+    return;
+  }
+  const close = h(
+    "button",
+    {
+      type: "button",
+      class: "toast-close",
+      "aria-label": "Đóng thông báo",
+      onclick: () => say(""),
+    },
+    "×",
+  );
+  el.replaceChildren(h("span", {}, message), close);
+  if (ok) {
+    toastTimer = globalThis.setTimeout(() => say(""), 5000);
+  }
 }
 
 async function api(method, path, body, extraHeaders = {}) {
@@ -221,17 +245,22 @@ function nextStopSlot(stops) {
   return { start: fmtMin(startMin), end: fmtMin(endMin) };
 }
 
-function placePicker({ id, placeholder, onPick } = {}) {
+let pickerSeq = 0;
+
+function placePicker({ id, placeholder, ariaLabel, onPick } = {}) {
+  const listId = `place-list-${++pickerSeq}`;
   const input = h("input", {
     id,
     type: "text",
     autocomplete: "off",
     placeholder,
     role: "combobox",
+    "aria-label": ariaLabel,
     "aria-autocomplete": "list",
     "aria-expanded": "false",
+    "aria-controls": listId,
   });
-  const list = h("div", { class: "place-suggestions", role: "listbox", hidden: true });
+  const list = h("div", { id: listId, class: "place-suggestions", role: "listbox", hidden: true });
   const el = h("div", { class: "place-picker" }, input, list);
 
   let selectedId = "";
@@ -662,13 +691,31 @@ async function viewSearch(root) {
     return h(
       "ul",
       { class: "plain-list" },
-      p.images.map((img) =>
-        h(
+      p.images.map((img) => {
+        const src = photoSrc(img.page);
+        let photoEl = null;
+        if (src) {
+          photoEl = h("img", {
+            class: "photo",
+            src,
+            alt: p.name,
+            loading: "lazy",
+            onerror: () => {
+              photoEl.replaceWith(
+                h(
+                  "p",
+                  { class: "photo-fallback muted" },
+                  h("span", { "aria-hidden": "true" }, typePlaceholder(p.type)),
+                  " Không tải được ảnh xem trước — mở ảnh gốc bên dưới.",
+                ),
+              );
+            },
+          });
+        }
+        return h(
           "li",
           {},
-          photoSrc(img.page)
-            ? h("img", { class: "photo", src: photoSrc(img.page), alt: p.name, loading: "lazy" })
-            : null,
+          photoEl,
           h("a", { href: img.page, target: "_blank", rel: "noopener noreferrer" }, "Xem ảnh gốc"),
           ` — Ảnh: ${img.author} (`,
           h(
@@ -677,8 +724,8 @@ async function viewSearch(root) {
             img.license,
           ),
           ")",
-        ),
-      ),
+        );
+      }),
     );
   }
 
@@ -686,10 +733,15 @@ async function viewSearch(root) {
     const box = h("div", {});
 
     api("GET", `/places/${encodeURIComponent(placeId)}/reviews`).then(({ reviews }) => {
-      const text = h("textarea", { rows: 2, cols: 40, placeholder: "Cảm nhận của bạn…" });
+      const text = h("textarea", {
+        rows: 2,
+        cols: 40,
+        placeholder: "Cảm nhận của bạn…",
+        "aria-label": "Nội dung đánh giá",
+      });
       const rating = h(
         "select",
-        {},
+        { "aria-label": "Số sao đánh giá" },
         [5, 4, 3, 2, 1].map((n) => h("option", { value: n }, `${n} sao`)),
       );
 
@@ -1009,14 +1061,39 @@ async function viewGroup(root) {
               h("button", {}, "Cập nhật ngân sách"),
             ),
 
-            field(
-              "Liên kết mời",
-              h("input", {
+            (() => {
+              const inviteUrl = `${location.origin}/#join=${g.inviteToken}`;
+              const inviteInput = h("input", {
                 readonly: true,
                 size: 60,
-                value: `${location.origin}/#join=${g.inviteToken}`,
-              }),
-            ),
+                value: inviteUrl,
+                "aria-label": "Liên kết mời thành viên",
+              });
+              return field(
+                "Liên kết mời",
+                h(
+                  "div",
+                  { class: "row" },
+                  inviteInput,
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      onclick: async () => {
+                        try {
+                          await globalThis.navigator?.clipboard?.writeText(inviteUrl);
+                          say("Đã sao chép liên kết mời.", true);
+                        } catch {
+                          inviteInput.select();
+                          say("Không tự sao chép được — hãy nhấn Ctrl+C.", false);
+                        }
+                      },
+                    },
+                    "Sao chép liên kết",
+                  ),
+                ),
+              );
+            })(),
           )
         : null,
     ),
@@ -1441,6 +1518,32 @@ async function renderDraft(root) {
           "⠿ Kéo",
         ),
 
+        h(
+          "button",
+          {
+            type: "button",
+            class: "icon-btn",
+            "aria-label": "Đưa điểm dừng lên trên",
+            title: "Lên",
+            disabled: i === 0,
+            onclick: () => move(i, i - 1),
+          },
+          "↑",
+        ),
+
+        h(
+          "button",
+          {
+            type: "button",
+            class: "icon-btn",
+            "aria-label": "Đưa điểm dừng xuống dưới",
+            title: "Xuống",
+            disabled: i === d.stops.length - 1,
+            onclick: () => move(i, i + 1),
+          },
+          "↓",
+        ),
+
         h("strong", {}, place?.name ?? s.placeId),
 
         start,
@@ -1554,6 +1657,7 @@ async function renderDraft(root) {
 
   const stopPicker = placePicker({
     id: "new-stop-place",
+    ariaLabel: "Tìm điểm dừng để thêm",
     placeholder: "Gõ tên địa điểm, loại, quận hoặc mã (vd: Dinh Độc Lập, cafe, p001)…",
     onPick: (p) => addStop(p.id),
   });
@@ -1578,28 +1682,45 @@ async function renderDraft(root) {
       violationsBox(d.plan.violations),
 
       d.plan.ownerId === state.userId
-        ? h(
-            "div",
-            { class: "row" },
-            h("input", { id: "editor-id", placeholder: "ID thành viên để cùng sửa" }),
-            h(
-              "button",
+        ? (() => {
+            const available = d.members.filter(
+              (m) => m !== d.plan.ownerId && !(d.plan.editorIds ?? []).includes(m),
+            );
+            const editorSelect = h(
+              "select",
               {
-                type: "button",
-                onclick: act(async () => {
-                  const userId = $("#editor-id").value.trim();
-                  if (!userId) return;
-                  d.plan = await api("POST", `/plans/${d.plan.id}/editors`, { userId });
-                  say(`Đã mời ${userId} cùng sửa lịch trình này.`, true);
-                  render();
-                }),
+                id: "editor-id",
+                "aria-label": "Chọn thành viên để cùng sửa",
+                disabled: available.length === 0,
               },
-              "Mời cùng sửa",
-            ),
-            d.plan.editorIds?.length
-              ? h("span", { class: "muted" }, `Đang cùng sửa: ${d.plan.editorIds.join(", ")}`)
-              : null,
-          )
+              available.length === 0
+                ? h("option", { value: "" }, "Đã mời hết thành viên")
+                : available.map((m) => h("option", { value: m }, m)),
+            );
+            return h(
+              "div",
+              { class: "row" },
+              editorSelect,
+              h(
+                "button",
+                {
+                  type: "button",
+                  disabled: available.length === 0,
+                  onclick: act(async () => {
+                    const userId = editorSelect.value;
+                    if (!userId) return;
+                    d.plan = await api("POST", `/plans/${d.plan.id}/editors`, { userId });
+                    say(`Đã mời ${userId} cùng sửa lịch trình này.`, true);
+                    render();
+                  }),
+                },
+                "Mời cùng sửa",
+              ),
+              d.plan.editorIds?.length
+                ? h("span", { class: "muted" }, `Đang cùng sửa: ${d.plan.editorIds.join(", ")}`)
+                : null,
+            );
+          })()
         : null,
 
       d.stops.map(stopCard),
@@ -1846,8 +1967,8 @@ function visitMap(visits) {
     "aria-label": "Bản đồ các địa điểm đã ghé",
   });
   for (const p of points) {
-    const x = 300 + ((p.lng - midLng) / span) * 320;
-    const y = 200 - ((p.lat - midLat) / span) * 320;
+    const x = 300 + ((p.lng - midLng) / span) * 210;
+    const y = 200 - ((p.lat - midLat) / span) * 140;
     svg.append(
       node("circle", { cx: x, cy: y, r: 6, fill: "#c0392b" }),
       node(
@@ -1863,10 +1984,13 @@ function visitMap(visits) {
 async function viewVisits(root) {
   if (!state.userId) return needSignIn(root);
 
-  const [{ wantToGo }, { visits }] = await Promise.all([
+  const [{ wantToGo }, { visits }, allPlaces] = await Promise.all([
     api("GET", "/me/want-to-go"),
     api("GET", "/me/visits"),
+    loadAllPlaces().catch(() => []),
   ]);
+  const placeNames = new Map(allPlaces.map((p) => [p.id, p.name]));
+  const mapEl = visitMap(visits);
 
   root.append(
     h("h2", {}, "Đã ghé thăm"),
@@ -1877,11 +2001,13 @@ async function viewVisits(root) {
       : h(
           "ul",
           {},
-          wantToGo.map((id) => h("li", {}, id)),
+          wantToGo.map((id) =>
+            h("li", {}, placeNames.has(id) ? `${placeNames.get(id)} (${id})` : id),
+          ),
         ),
 
     h("h3", {}, "Bản đồ các chuyến thăm"),
-    visitMap(visits),
+    ...(mapEl ? [mapEl] : []),
     visits.length === 0
       ? h("p", { class: "muted" }, "Bạn chưa check-in ở địa điểm nào.")
       : h(
@@ -2100,6 +2226,7 @@ async function viewCompanions(root) {
           const reasonInput = h("input", {
             maxlength: 300,
             placeholder: "Lý do báo cáo",
+            "aria-label": `Lý do báo cáo ${m.userId}`,
             required: true,
           });
           return h(
